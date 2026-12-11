@@ -23,7 +23,8 @@ import math
 from collections.abc import Sequence
 
 import numpy as np
-import soundfile as sf
+
+from .source import read_audio
 
 # A sine's peak is sqrt(2) x its RMS, so above this RMS the tone would clip at
 # full scale (and a clipped calibration tone is both wrong and needlessly loud).
@@ -33,7 +34,7 @@ MAX_TONE_SECONDS = 300.0
 
 
 def average_rms(paths: Sequence[str]) -> float:
-    """Mean linear RMS across the given audio files, 0.0 if none.
+    """Mean linear RMS across the given stimuli's sound (sound files or videos), 0.0 if none.
 
     Each file's level is the mean of its *per-channel* RMS -- the level each ear
     hears -- as the original computed it per channel. (Averaging the channels
@@ -41,7 +42,7 @@ def average_rms(paths: Sequence[str]) -> float:
     """
     rmss: list[float] = []
     for path in paths:
-        data, _ = sf.read(path, always_2d=True)       # (samples, channels)
+        data, _ = read_audio(path, always_2d=True)     # (samples, channels)
         if data.size:
             per_channel = np.sqrt(np.mean(data.astype(np.float64) ** 2, axis=0))
             rmss.append(float(per_channel.mean()))

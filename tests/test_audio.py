@@ -366,3 +366,21 @@ def test_the_quick_check_and_the_full_analysis_agree(tmp_path):
     assert (quick.onset, quick.offset, quick.peak_db, quick.rms_db) == (full.onset, full.offset,
                                                                         full.peak_db, full.rms_db)
     assert quick.wave_max.size == QUICK_WAVE_BINS and full.wave_max.size == WAVE_BINS
+
+
+def test_calibrating_the_bundled_clips_writes_the_same_bytes_as_alpha_2(tmp_path):
+    """Pinned against 3.0.0-alpha.2: audiovisual support must not change audio calibration.
+
+    The digest covers every written .wav (not calibration.json, which names
+    folders); it was measured on 3.0.0-alpha.2 and again after the change.
+    """
+    import hashlib
+
+    from emognition.audio.analysis import wav_files
+
+    plan = plan_batch(wav_files(ASSETS_AUDIO), str(tmp_path / "cal"))
+    digest = hashlib.sha256()
+    for path in sorted(apply_plan(plan)):
+        with open(path, "rb") as fh:
+            digest.update(fh.read())
+    assert digest.hexdigest() == "fda96d9c67deda1fbf1cfe881db61830b0d974c81e5b66f51b190d6e86a66a26"

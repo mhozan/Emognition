@@ -28,6 +28,7 @@ import numpy as np
 import soundfile as sf
 
 from .endpoints import detect_endpoints, trim_samples
+from .source import read_audio
 from .loudness import (
     DEFAULT_CEILING_DB,
     DEFAULT_TARGET_DB,
@@ -128,7 +129,7 @@ def plan_batch(
 
     clips: list[ClipPlan] = []
     for path in paths:
-        data, rate = sf.read(path)
+        data, rate = read_audio(path)
         orig_duration = data.shape[0] / rate
         onset_s, offset_s = detect_endpoints(data, rate, threshold_db=threshold_db)
         trimmed = trim_samples(data, rate, onset_s, offset_s, pad_s)
@@ -238,7 +239,7 @@ def apply_plan(
     os.makedirs(plan.out_dir, exist_ok=True)
     written: list[str] = []
     for clip in plan.clips:
-        data, rate = sf.read(clip.path)
+        data, rate = read_audio(clip.path)
         subtype = sf.info(clip.path).subtype  # preserve e.g. PCM_16
         if trim:
             data = trim_samples(data, rate, clip.onset_s, clip.offset_s, clip.pad_s)

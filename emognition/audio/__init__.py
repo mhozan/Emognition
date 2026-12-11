@@ -26,8 +26,16 @@ from .loudness import NormalizationMethod, apply_gain, gain_db_to_target, measur
 from .endpoints import detect_endpoints, speech_span, trim_samples
 from .preprocess import ClipPlan, BatchPlan, plan_batch, apply_plan
 from .tone import average_rms, calibration_tone
+from .source import read_audio
+from .sync import PAIR_TOLERANCE_S, SoundPlacement, SoundRecord, lag_between, where_sound_starts
 
 __all__ = [
+    "read_audio",
+    "where_sound_starts",
+    "SoundPlacement",
+    "SoundRecord",
+    "PAIR_TOLERANCE_S",
+    "lag_between",
     "average_rms",
     "calibration_tone",
     "NormalizationMethod",

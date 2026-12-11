@@ -38,6 +38,7 @@ import numpy as np
 from ..core.stimuli import is_hidden
 from .endpoints import endpoints_from_rms, frame_rms
 from .loudness import to_mono
+from .source import read_audio
 
 _EPS = 1e-12
 # A sample this close to full scale is counted as clipped (the recorder ran out of range).
@@ -279,13 +280,11 @@ def wav_files(folder: str) -> list[str]:
 
 
 def _read(path: str) -> tuple[np.ndarray, int]:
-    import soundfile as sf
-
-    return sf.read(path, dtype="float32", always_2d=True)
+    return read_audio(path, dtype="float32", always_2d=True)
 
 
 def quick_check(path: str) -> ClipStats:
-    """Read and quick-check one audio file."""
+    """Read and quick-check one stimulus's sound (a sound file or a video)."""
     samples, rate = _read(path)
     return check_samples(samples, rate, path=path)
 

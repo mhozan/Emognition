@@ -111,10 +111,13 @@ def endpoints_from_rms(
 
 
 def speech_span(path: str, **kwargs) -> tuple[float, float]:
-    """:func:`detect_endpoints` for a sound file: ``(onset_s, offset_s)`` from its start."""
-    import soundfile as sf     # local: keeps `import emognition.audio` light
+    """:func:`detect_endpoints` for a stimulus's sound: ``(onset_s, offset_s)`` from its start.
 
-    samples, rate = sf.read(path, dtype="float32", always_2d=True)
+    *path* may be a sound file or a video (its sound, on the picture's clock).
+    """
+    from .source import read_audio
+
+    samples, rate = read_audio(path, dtype="float32", always_2d=True)
     return detect_endpoints(samples, rate, **kwargs)
 
 

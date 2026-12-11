@@ -89,10 +89,10 @@ harden_psychopy()
 
 import numpy as np  # noqa: E402
 import psychtoolbox as ptb  # noqa: E402  (low-level clock: ptb.GetSecs)
-import soundfile as sf  # noqa: E402
 from psychopy import core, event, sound, visual  # noqa: E402
 
 from ..core import EMOTIONS_IN_ORDER, Emotion, Response, SessionMode, Stimulus, reaction_time  # noqa: E402
+from ..audio.source import read_audio  # noqa: E402
 from ..core.backgrounds import BackgroundPlan  # noqa: E402
 from ..core.pacing import BREAK, NEXT, STAR, between_trials, star_slots, stars_earned  # noqa: E402
 from ..core.timing import ReactionTime  # noqa: E402
@@ -1077,7 +1077,7 @@ class TestExperiment:
     @staticmethod
     def _compute_envelope(path: str, fps: int = _ENVELOPE_FPS) -> np.ndarray:
         """Return a normalised (0..1) short-time RMS envelope at *fps* samples/sec."""
-        data, rate = sf.read(path, dtype="float32", always_2d=True)
+        data, rate = read_audio(path, dtype="float32", always_2d=True)
         mono = data.mean(axis=1)
         hop = max(1, rate // fps)
         n_full = len(mono) // hop

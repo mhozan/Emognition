@@ -68,11 +68,11 @@ class Written:
 def measure_written(paths: Sequence[str], method: NormalizationMethod,
                     progress: Callable[[int, int], None] | None = None) -> list[Written]:
     """Measure the calibrated files the way the plan measured the originals."""
-    import soundfile as sf
+    from .source import read_audio
 
     out: list[Written] = []
     for path in paths:
-        data, rate = sf.read(path, always_2d=True)
+        data, rate = read_audio(path, always_2d=True)
         onset, offset = detect_endpoints(data, rate)
         peak = float(np.max(np.abs(data))) if data.size else 0.0
         out.append(Written(
