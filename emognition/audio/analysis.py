@@ -176,6 +176,23 @@ def clip_flags(clip: ClipStats, *, rate: int | None = None,
     return flags
 
 
+def stimulus_flags(clip: ClipStats, *, problem: str = "", own_track: bool = False) -> list[Flag]:
+    """The checks on how a clip's sound goes with its picture (:func:`clip_flags` checks the sound).
+
+    *problem* is the sync rule's verdict on a sound file and its video (see
+    :func:`emognition.audio.sync.where_sound_starts`); *own_track* says the
+    sound is the video's own track.
+    """
+    flags: list[Flag] = []
+    if problem:
+        flags.append(Flag("pair", "Out of step", problem))
+    if own_track and clip.peak_db <= DIGITAL_SILENCE_DB:
+        flags.append(Flag("silent", "Silent track", (
+            "The video's own sound track is digital silence (a video-only file?). Put a sound file "
+            "of the same name beside it, or leave the stimulus out.")))
+    return flags
+
+
 def _channel_word(channels: int) -> str:
     return {1: "mono", 2: "stereo"}.get(channels, f"{channels} channels")
 

@@ -176,15 +176,3 @@ def _frame_times(stderr: str, count: int) -> list[float]:
     if len(times) < count:
         return []
     return [times[k] for k in range(count)]
-
-
-def filmstrip(path: str, n: int, height: int) -> list[np.ndarray]:
-    """*n* frames spread evenly over the video, *height* pixels tall (top row first), for Calibration."""
-    info = probe(path)
-    width = max(2, int(round(height * info.display_aspect)) // 2 * 2)
-    picks = sorted({round(k * (info.n_frames - 1) / max(1, n - 1)) for k in range(n)})
-    strips = []
-    for index in picks:
-        clip = decode_stretch(path, info.frame_times[index], 1e-6, (width, height))
-        strips.append(clip.frames[0][::-1])
-    return strips

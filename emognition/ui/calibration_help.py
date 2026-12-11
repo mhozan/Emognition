@@ -71,8 +71,9 @@ def _num(text: str) -> str:
 
 TIPS: dict[str, str] = {
     "folder": (
-        "The folder of .wav recordings that every tab works on. Nothing here changes it "
-        "except Rename legacy -> canonical; calibrated copies go to a new folder beside it."),
+        "The stimulus folder that every tab works on: sound files, videos, or both. Nothing here "
+        "changes it except Rename legacy -> canonical; calibrated copies go to a new folder "
+        "beside it."),
     "help": "Show or hide the explanations beside each tab.",
     # Stimuli / naming
     "inspect": "Read the file names again and list what each one says. Nothing is written.",
@@ -132,6 +133,9 @@ TIPS: dict[str, str] = {
         "The level of the quietest 5 % of 20 ms frames: the background. 'digital silence': at "
         "the 16-bit floor or below."),
     "col_format": "Sample rate and channels.",
+    "col_video": (
+        "The stimulus's video: its size and frame rate (\"own sound\": the sound is the video's "
+        "own track, there being no sound file of the same name). Hover for the file name."),
     "col_flags": "What the quick check found; hover the row for what each means and what to do.",
     # Loudness & trim
     "method": (
@@ -294,14 +298,22 @@ together or not at all, and the manifest rows follow their files.</p>
 def clips_help() -> str:
     return f"""
 <h3>Quick check first, then in depth</h3>
-<p>The table checks every file at once, about a millisecond a clip: its level,
-clipping, DC offset, noise floor and where the speech starts and ends. Clips
-with a flag come first &mdash; those are the ones worth a listen. Click a column
-header to sort; hover a row for every number.</p>
+<p>The table checks every stimulus's sound at once, about a millisecond a clip:
+its level, clipping, DC offset, noise floor and where the speech starts and
+ends. For a stimulus with a video, the sound is its sound file of the same name,
+or else the video's own track; the <b>Video</b> column gives the picture's size
+and frame rate. Clips with a flag come first &mdash; those are the ones worth a
+listen. Click a column header to sort; hover a row for every number.</p>
 <p>Select a clip to see it in full below: waveform, spectrogram and RMS curve,
-with the detected speech and, washed out, what trimming would cut. <b>Play</b>
-(or Space, or a double-click) plays it through the session's own audio path, at
-its Volume, with a playhead.</p>
+with the detected speech and, washed out, what trimming would cut. A stimulus
+with a video also shows its <b>picture</b> on top, as tiles on the same time
+axis (each tile is the frame on screen at its middle), so the face can be seen
+to start talking where the speech starts &mdash; and the trim's wash covers the
+picture too, as calibration cuts both. The line above it says how the video's
+own sound lines up with a separate sound file (in RAVDESS it is one frame,
+33 ms, later; sessions play the sound file). <b>Play</b> (or Space, or a
+double-click) plays the sound through the session's own audio path, at its
+Volume, with a playhead.</p>
 <p><b>Analyze</b> makes a spectrogram card for every clip (the Cards
 view), so the whole set can be looked over at once. The button says roughly how
 long it will take on this computer, and it can be cancelled.</p>
@@ -349,6 +361,13 @@ unreliable for that clip.</li>
 after the speech &mdash; the recording may be cut off.</li>
 <li><b>Sample rate / channels</b> unlike most of the folder: usually a different
 recording chain.</li>
+<li><b>Out of step</b>: a sound file and its video differ in length and no
+calibration.json says where the sound belongs in the picture (a trimmed sound
+beside an untrimmed video, for instance). Sessions with a picture refuse it,
+naming it; use the untrimmed sound file, or remove it to use the video's own
+sound.</li>
+<li><b>Silent track</b>: the sound is a video's own track, and it is digital
+silence (a video-only file). Put a sound file of the same name beside it.</li>
 </ul>
 """
 

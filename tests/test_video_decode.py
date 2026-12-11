@@ -26,7 +26,6 @@ from emognition.video import (
     VideoError,
     budget_size,
     decode_stretch,
-    filmstrip,
     fit_size,
 )
 from emognition.video.decode import stretch_frames
@@ -116,12 +115,6 @@ def test_a_decode_can_be_stopped_and_a_broken_file_is_reported(clip, tmp_path):
     else:                                                                # ...a shorter video: what is left
         assert len(half.frames) < 20 and _levels(half) == [10 * k for k in range(len(half.frames))]
     assert live_processes() == 0
-
-
-def test_a_filmstrip_spreads_its_frames_over_the_clip(clip):
-    strip = filmstrip(clip, 4, 18)
-    assert len(strip) == 4 and strip[0].shape == (18, 32, 3)
-    assert [int(round(f.mean())) for f in strip] == [0, 60, 130, 190]
 
 
 # -- sizes -------------------------------------------------------------------------------

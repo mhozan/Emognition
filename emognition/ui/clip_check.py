@@ -10,15 +10,19 @@
 
 Built to stay responsive with a large stimulus set:
 
-1. **Quick check** (automatic; about a millisecond a clip): every file's level,
-   clipping, DC offset, noise floor and speech span, and the flags, in a
-   sortable table -- flagged clips first -- with a small waveform per row. Only
-   the rows on screen are drawn.
+1. **Quick check** (automatic; about a millisecond a clip): every stimulus's
+   sound -- a sound file, or a video's own track -- for level, clipping, DC
+   offset, noise floor and speech span, and the flags, in a sortable table --
+   flagged clips first -- with a small waveform per row and the video's size and
+   frame rate. A sound file out of step with its video, or a silent video
+   track, is flagged too. Only the rows on screen are drawn.
 2. **The selected clip** is fully analysed on its own (a few milliseconds for a
    short clip): waveform, spectrogram and RMS curve, large, with the speech
-   span and what the trim would cut. It can be played -- Space, a double-click
-   or the Play button -- through the session's own audio path and Volume, with
-   a playhead.
+   span and what the trim would cut -- and, for a stimulus with a video, a strip
+   of its frames on the same time axis and how the video's own sound lines up
+   (audio/picture.py). It can be played -- Space, a double-click or the Play
+   button -- through the session's own audio path and Volume, with a playhead
+   (a video's own sound is written out to a temporary file first).
 3. **Analyze** (the deep analysis, on request, with an estimate of how long it
    will take): a spectrogram card for every clip, filled in as they're made; cancellable.
    Cards are kept as compressed PNG and decoded only when they're on screen, so
@@ -31,6 +35,8 @@ Measuring runs on a thread pool (ui/jobs.py) and playing in a helper process
 from __future__ import annotations
 
 import io
+import os
+import tempfile
 import time
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Sequence
@@ -79,8 +85,10 @@ from ..audio.analysis import (
     check_files,
     check_folder,
     db,
-    wav_files,
+    stimulus_flags,
 )
+from ..audio.picture import PicturePreview, picture_preview
+from ..audio.preprocess import ClipSource, folder_sources
 from ..imaging.clips import clip_card
 from .audition import AuditionPlayer
 from .calibration_charts import CARD_H, CARD_W, FLAG_INK, ClipDetail, card_tooltip, range_text
@@ -95,6 +103,7 @@ ROW_ROLE = Qt.ItemDataRole.UserRole + 2       # a card's row in the table model
 _COLUMNS = (
     ("flag", "", "col_flag"),
     ("file", "File", "col_file"),
+    ("video", "Video", "col_video"),
     ("wave", "Waveform", "col_wave"),
     ("duration", "Duration (s)", "col_duration_clip"),
     ("peak", "Peak (dBFS)", "col_peak_clip"),
@@ -127,7 +136,7 @@ def eta_text(seconds: float) -> str:
 
 
 def folder_summary(clips: Sequence[ClipStats], flags: Sequence[Sequence[Flag]],
-                   unreadable: Sequence[str] = ()) -> str:
+                   unreadable: Sequence[str] = (), n_video: int = 0) -> str:
     """The folder in one line: count, format, ranges, and how many clips are flagged."""
     parts: list[str] = []
     if clips:
@@ -138,7 +147,8 @@ def folder_summary(clips: Sequence[ClipStats], flags: Sequence[Sequence[Flag]],
         tails = [c.tail_silence * 1000.0 for c in clips]
         n_flagged = sum(1 for f in flags if f)
         parts += [
-            f"{len(clips)} clip{'s' if len(clips) != 1 else ''}",
+            f"{len(clips)} clip{'s' if len(clips) != 1 else ''}"
+            + (f" ({'all' if n_video == len(clips) else n_video} with video)" if n_video else ""),
             "/".join(f"{r / 1000:g}" for r in rates) + " kHz" + (" (mixed)" if len(rates) > 1 else ""),
             {frozenset({1}): "mono", frozenset({2}): "stereo"}.get(frozenset(channels), "mono and stereo"),
             f"{range_text(min(durations), max(durations), 's')} s",
@@ -147,11 +157,24 @@ def folder_summary(clips: Sequence[ClipStats], flags: Sequence[Sequence[Flag]],
             f"⚠ {n_flagged} flagged" if n_flagged else "no flags",
         ]
     else:
-        parts.append("No .wav files here.")
+        parts.append("No stimuli here.")
     if unreadable:
         parts.append(f"{len(unreadable)} unreadable: " + ", ".join(unreadable[:3])
                      + ("..." if len(unreadable) > 3 else ""))
     return " · ".join(parts)
+
+
+def video_text(source: ClipSource) -> str:
+    """The Video column: the picture's size and frame rate ("" for a sound file alone)."""
+    from ..video import VideoError, probe
+
+    if not source.video:
+        return ""
+    try:
+        text = probe(source.video).summary()
+    except VideoError:
+        return "unreadable"
+    return text + (" · own sound" if source.sound_in_video else "")
 
 
 def _card_png(analysis: ClipAnalysis, width: int, height: int, span: float) -> bytes:
@@ -170,11 +193,16 @@ class ClipTable(QAbstractTableModel):
         super().__init__(parent)
         self.clips: list[ClipStats] = []
         self.flags: list[list[Flag]] = []
+        self.sources: list[ClipSource] = []      # where each clip's sound comes from, and its video
+        self.videos: list[str] = []              # the Video column
         self._noise: list[float] = []
 
-    def set_clips(self, clips: Sequence[ClipStats], flags: Sequence[Sequence[Flag]]) -> None:
+    def set_clips(self, clips: Sequence[ClipStats], flags: Sequence[Sequence[Flag]],
+                  sources: Sequence[ClipSource] | None = None, videos: Sequence[str] | None = None) -> None:
         self.beginResetModel()
         self.clips, self.flags = list(clips), [list(f) for f in flags]
+        self.sources = list(sources) if sources is not None else [ClipSource(c.path) for c in self.clips]
+        self.videos = list(videos) if videos is not None else [""] * len(self.clips)
         self._noise = [c.noise_floor_db for c in self.clips]   # a percentile: once, not per paint
         self.endResetModel()
 
@@ -206,6 +234,8 @@ class ClipTable(QAbstractTableModel):
         if role == CLIP_ROLE:
             return clip
         if role == Qt.ItemDataRole.ToolTipRole:
+            if key == "video" and self.sources[row].video:
+                return os.path.basename(self.sources[row].video)
             return card_tooltip(clip, flags)
         if role == Qt.ItemDataRole.ForegroundRole and flags and key in ("flag", "flags"):
             return QBrush(QColor(FLAG_INK))
@@ -218,6 +248,8 @@ class ClipTable(QAbstractTableModel):
             return "⚠" if flags else ""
         if key == "file":
             return clip.filename
+        if key == "video":
+            return self.videos[row]
         if key == "duration":
             return f"{clip.duration:.2f}"
         if key == "peak":
@@ -243,6 +275,7 @@ class ClipTable(QAbstractTableModel):
         return {
             "flag": (0 if flags else 1, name),            # flagged first
             "file": name,
+            "video": (self.videos[row] == "", self.videos[row], name),
             "wave": clip.duration,
             "duration": clip.duration,
             "peak": clip.peak_db,
@@ -471,7 +504,11 @@ class ClipCheckTab(QWidget):
         self._clip_job: Job | None = None
         self._deep_job: Job | None = None
         self._analyses: OrderedDict[str, ClipAnalysis] = OrderedDict()   # full, for the large view
+        self._pictures: dict[str, PicturePreview] = {}   # the large view's video strips, beside them
         self._card_pngs: dict[str, bytes] = {}    # cards already made (selected clips): reused
+        self._sounds: tempfile.TemporaryDirectory | None = None   # videos' own sound, to play
+        self._extracted: dict[str, str] = {}      # video -> its sound written out, in _sounds
+        self._played_as: dict[str, str] = {}      # what the player was given -> the clip's path
         self._per_audio_s: float | None = None    # measured: seconds of work per audio second
         self._per_card: float | None = None       # measured: seconds per card
         self._current: int | None = None          # the table row in the large view
@@ -621,6 +658,7 @@ class ClipCheckTab(QWidget):
         self._stop_everything()
         self.folder = folder
         self._analyses.clear()
+        self._pictures.clear()
         self._card_pngs.clear()
         self._current = None
         self.cards_model.clear()
@@ -630,9 +668,17 @@ class ClipCheckTab(QWidget):
 
         def work(job: Job):
             t0 = time.perf_counter()
-            clips, unreadable = check_files(wav_files(folder), progress=job.report,
+            # One row per stimulus: its sound file, or its video's own track
+            # (each separate sound file placed in its video by the sync rule).
+            sources = {s.sound: s for s in folder_sources(folder)}
+            clips, unreadable = check_files(list(sources), progress=job.report,
                                             should_stop=lambda: job.cancelled)
-            return clips, check_folder(clips), unreadable, time.perf_counter() - t0
+            picked = [sources[c.path] for c in clips]
+            flags = check_folder(clips)
+            for found, clip, source in zip(flags, clips, picked):
+                found.extend(stimulus_flags(clip, problem=source.problem, own_track=source.sound_in_video))
+            videos = [video_text(s) for s in picked]
+            return clips, flags, unreadable, picked, videos, time.perf_counter() - t0
 
         job = Job(work, self)
         job.progress.connect(lambda done, total: self._show_progress("Checking", done, total))
@@ -651,13 +697,14 @@ class ClipCheckTab(QWidget):
             return
         self._check_job = None
         self.progress.hide()
-        clips, flags, unreadable, seconds = result
-        self.table_model.set_clips(clips, flags)
+        clips, flags, unreadable, sources, videos, seconds = result
+        self.table_model.set_clips(clips, flags, sources, videos)
         self.table.resizeColumnsToContents()              # samples the rows; cheap
         for key, cap in (("file", 300), ("wave", 150)):
             column = _KEYS.index(key)
             self.table.setColumnWidth(column, min(max(self.table.columnWidth(column), 120), cap))
-        self.status.setText(folder_summary(clips, flags, unreadable)
+        self.table.setColumnHidden(_KEYS.index("video"), not any(videos))   # sound files only: no column
+        self.status.setText(folder_summary(clips, flags, unreadable, sum(1 for v in videos if v))
                             + f" · checked in {seconds:.2f} s")
         self._update_deep_button()
         if self.proxy.rowCount():
@@ -717,7 +764,7 @@ class ClipCheckTab(QWidget):
         analysis = self._analyses.get(clip.path)
         if analysis is not None:
             self._analyses.move_to_end(clip.path)
-            self.detail.set_clip(analysis, flags)
+            self.detail.set_clip(analysis, flags, picture=self._pictures.get(clip.path))
             return
         self.detail.set_clip(None)
         self.detail.set_message(f"Analysing {clip.filename}...")
@@ -726,7 +773,7 @@ class ClipCheckTab(QWidget):
     def _analyse(self, row: int) -> None:
         if self._clip_job is not None:
             self._clip_job.cancel()                        # its result is no longer wanted
-        clip = self.table_model.clips[row]
+        clip, source = self.table_model.clips[row], self.table_model.sources[row]
         dpr, span = self.devicePixelRatioF(), self._span()
         size = (round(CARD_W * dpr), round(CARD_H * dpr))
 
@@ -735,7 +782,14 @@ class ClipCheckTab(QWidget):
             analysis = analyse_clip(clip.path)
             t1 = time.perf_counter()
             png = _card_png(analysis, size[0], size[1], span)   # for the gallery, and to time it
-            return row, analysis, png, t1 - t0, time.perf_counter() - t1
+            t2 = time.perf_counter()
+            picture = None
+            if source.video and not job.cancelled:
+                try:
+                    picture = picture_preview(source, analysis.duration)
+                except Exception:  # noqa: BLE001 -- the strip is a nicety; the sound is shown anyway
+                    picture = None
+            return row, analysis, png, t1 - t0, t2 - t1, picture
 
         job = Job(work, self)
         job.done.connect(self._on_analysed)
@@ -744,13 +798,13 @@ class ClipCheckTab(QWidget):
         job.start(self._pool)
 
     def _on_analysed(self, result) -> None:
-        row, analysis, png, t_analysis, t_card = result
-        self._remember(analysis, png)
+        row, analysis, png, t_analysis, t_card, picture = result
+        self._remember(analysis, png, picture)
         self._learn(analysis.duration, t_analysis, t_card)
         if self.sender() is self._clip_job:
             self._clip_job = None
         if row == self._current:
-            self.detail.set_clip(analysis, self.table_model.flags[row])
+            self.detail.set_clip(analysis, self.table_model.flags[row], picture=picture)
         self._update_deep_button()
 
     def _on_analysis_failed(self, message: str) -> None:
@@ -758,11 +812,15 @@ class ClipCheckTab(QWidget):
             self._clip_job = None
             self.detail.set_message(f"Could not analyse this clip: {message}")
 
-    def _remember(self, analysis: ClipAnalysis, png: bytes | None = None) -> None:
+    def _remember(self, analysis: ClipAnalysis, png: bytes | None = None,
+                  picture: PicturePreview | None = None) -> None:
         self._analyses[analysis.path] = analysis
         self._analyses.move_to_end(analysis.path)
+        if picture is not None:
+            self._pictures[analysis.path] = picture
         while len(self._analyses) > _FULL_ANALYSES:
-            self._analyses.popitem(last=False)
+            gone, _analysis = self._analyses.popitem(last=False)
+            self._pictures.pop(gone, None)
         if png is not None:
             self._card_pngs[analysis.path] = png
 
@@ -893,15 +951,47 @@ class ClipCheckTab(QWidget):
         clip = self.selected_clip()
         if clip is None:
             return
+        try:
+            path = self._playable(clip)
+        except Exception as exc:  # noqa: BLE001 -- e.g. ffmpeg can't read the video's sound
+            self._say_play(f"Can't play this clip: {exc}", error=True)
+            return
         self._before_play()                               # e.g. the SPL tone
         self._playing = clip.path
+        self._played_as[path] = clip.path
         self.play_btn.setText("■ Stop")
         if self.player.ready:
             self._say_play("")
-        self.player.play(clip.path)
+        self.player.play(path)
+
+    def _playable(self, clip: ClipStats) -> str:
+        """The file to play for *clip*: itself, or -- for a video's own sound -- that sound written out.
+
+        The session's audio path plays sound files, so a video's track is
+        written to a temporary .wav once (a fraction of a second), kept until
+        the window closes.
+        """
+        from ..video import extract_audio
+
+        source = self._source_of(clip)
+        if source is None or not source.sound_in_video:
+            return clip.path
+        if clip.path not in self._extracted:
+            if self._sounds is None:
+                self._sounds = tempfile.TemporaryDirectory(prefix="emognition-clip-check-")
+            wav = os.path.join(self._sounds.name, f"{len(self._extracted):04d}.wav")
+            self._extracted[clip.path] = extract_audio(clip.path, wav)
+        return self._extracted[clip.path]
+
+    def _source_of(self, clip: ClipStats) -> ClipSource | None:
+        model = self.table_model
+        row = self._current
+        if row is not None and row < len(model.clips) and model.clips[row] is clip:
+            return model.sources[row]
+        return next((s for c, s in zip(model.clips, model.sources) if c is clip), None)
 
     def _on_playing(self, path: str, duration: float) -> None:
-        self._playing, self._play_duration = path, duration
+        self._playing, self._play_duration = self._played_as.get(path, path), duration
         self._play_t0 = time.monotonic()
         self._say_play(f"Playing · {duration:.2f} s · at Volume {self._volume:.2f} "
                        f"({minus(f'{db(self._volume):+.1f}')} dB), as in a session")
@@ -961,4 +1051,8 @@ class ClipCheckTab(QWidget):
         """Before the window closes: stop the work, end the player, wait for the threads."""
         self._stop_everything()
         self.stop_audio()
+        if self._sounds is not None:                      # the videos' sound, written out to play
+            self._sounds.cleanup()
+            self._sounds = None
+            self._extracted.clear()
         self._pool.waitForDone(wait_ms)

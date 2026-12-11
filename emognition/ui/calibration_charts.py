@@ -35,6 +35,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QSizePolicy, QToolTip, QWidget
 
 from ..audio.analysis import DIGITAL_SILENCE_DB, THRESHOLD_DB, ClipAnalysis, ClipStats, Flag
+from ..audio.picture import PicturePreview
 from ..audio.preprocess import DEFAULT_PAD_S
 from ..audio.review import Metric
 from ..imaging.clips import CURVE_FLOOR_DB, curve_image, spectrogram_image, waveform_image
@@ -133,6 +134,32 @@ def qimage_from_rgb(data: bytes, width: int, height: int, dpr: float = 1.0) -> Q
 def pil_to_qimage(picture, dpr: float = 1.0) -> QImage:
     rgb = picture.convert("RGB")
     return qimage_from_rgb(rgb.tobytes(), rgb.width, rgb.height, dpr)
+
+
+def filmstrip_image(picture: PicturePreview, width: int, height: int, span: float) -> QImage:
+    """The video as tiles across *width*, each showing the frame on screen at its middle.
+
+    As many tiles as fit at the picture's shape; tile *i* covers the same time
+    as the waveform under it, so a face is seen to start talking where the
+    speech starts. A frame wider than its tile is cut at the sides.
+    """
+    image = QImage(width, height, QImage.Format.Format_RGB888)
+    image.fill(QColor(30, 30, 36))
+    n = max(1, round(width / max(1.0, height * picture.aspect)))
+    p = QPainter(image)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    for i in range(n):
+        x0, x1 = round(i * width / n), round((i + 1) * width / n)
+        frame = picture.frames[picture.frame_at((i + 0.5) / n * span)]
+        fh, fw = frame.shape[:2]
+        tile = QImage(frame.tobytes(), fw, fh, 3 * fw, QImage.Format.Format_RGB888)
+        shown_w = height * fw / fh                           # the frame at the strip's height
+        keep = min(fw, fw * (x1 - x0) / shown_w)             # the part of it that fits the tile
+        source = QRectF((fw - keep) / 2, 0, keep, fh)
+        target = QRectF(x0 + max(0.0, (x1 - x0 - shown_w) / 2), 0, min(x1 - x0, shown_w), height)
+        p.drawImage(target, tile, source)
+    p.end()
+    return image
 
 
 def _jitter(index: int) -> float:
@@ -545,16 +572,20 @@ class ClipDetail(QWidget):
     Over the three panels: the detected start and end of speech, and -- washed
     out -- what calibration's trim would cut (it keeps the padding, 100 ms by
     default, beyond the speech), so "end of speech" and "end of file" can be
-    seen to differ.
+    seen to differ. A stimulus with a video gets a fourth panel on top: its
+    frames, on the same time axis (see :func:`filmstrip_image`).
     """
 
     GUTTER = 50
     AXIS_H = 26
     PANELS = (("wave", "Waveform", 0.24), ("spec", "Spectrogram", 0.42), ("rms", "RMS", 0.34))
+    PANELS_WITH_PICTURE = (("film", "Picture", 0.24), ("wave", "Waveform", 0.20),
+                           ("spec", "Spectrogram", 0.30), ("rms", "RMS", 0.26))
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._clip: ClipAnalysis | None = None
+        self._picture: PicturePreview | None = None
         self._flags: tuple[Flag, ...] = ()
         self._pad = DEFAULT_PAD_S
         self._cache: dict[tuple[str, int, int], QImage] = {}
@@ -568,9 +599,14 @@ class ClipDetail(QWidget):
     def clip(self) -> ClipAnalysis | None:
         return self._clip
 
+    @property
+    def picture(self) -> PicturePreview | None:
+        return self._picture
+
     def set_clip(self, clip: ClipAnalysis | None, flags: Sequence[Flag] = (),
-                 pad_s: float = DEFAULT_PAD_S) -> None:
+                 pad_s: float = DEFAULT_PAD_S, picture: PicturePreview | None = None) -> None:
         self._clip, self._flags, self._pad = clip, tuple(flags), pad_s
+        self._picture = picture if clip is not None else None
         self._cache.clear()
         self._playhead = None
         self.update()
@@ -598,8 +634,13 @@ class ClipDetail(QWidget):
         w, h = max(1, round(rect.width() * dpr)), max(1, round(rect.height() * dpr))
         key = (kind, w, h)
         if key not in self._cache:
-            draw = {"wave": waveform_image, "spec": spectrogram_image, "rms": curve_image}[kind]
-            self._cache[key] = pil_to_qimage(draw(self._clip, w, h, self._clip.duration), dpr)
+            if kind == "film":
+                image = filmstrip_image(self._picture, w, h, self._clip.duration)
+                image.setDevicePixelRatio(dpr)
+                self._cache[key] = image
+            else:
+                draw = {"wave": waveform_image, "spec": spectrogram_image, "rms": curve_image}[kind]
+                self._cache[key] = pil_to_qimage(draw(self._clip, w, h, self._clip.duration), dpr)
         return self._cache[key]
 
     def paintEvent(self, event) -> None:  # noqa: N802
@@ -630,17 +671,23 @@ class ClipDetail(QWidget):
             p.setPen(QColor(FLAG_INK))
             text = "  ".join(f"⚠ {f.label}" for f in self._flags)
             p.drawText(QPointF(10, y), fm.elidedText(text, Qt.TextElideMode.ElideRight, self.width() - 20))
+        if self._picture is not None:
+            y += fm.height()
+            p.setPen(MUTED)
+            text = "Video " + self._picture.summary + (f" · {self._picture.lag_note}" if self._picture.lag_note else "")
+            p.drawText(QPointF(10, y), fm.elidedText(text, Qt.TextElideMode.ElideRight, self.width() - 20))
         label_y = y + fm.height() + 2                         # the markers' labels
         top = label_y + 6
 
         area = QRectF(self.GUTTER, top, self.width() - self.GUTTER - 14, self.height() - top - self.AXIS_H)
         if area.width() < 40 or area.height() < 60:
             return
+        panels = self.PANELS_WITH_PICTURE if self._picture is not None else self.PANELS
         gap = 6.0
-        usable = area.height() - gap * (len(self.PANELS) - 1)
+        usable = area.height() - gap * (len(panels) - 1)
         rects: dict[str, QRectF] = {}
         y0 = area.top()
-        for kind, _title, share in self.PANELS:
+        for kind, _title, share in panels:
             rects[kind] = QRectF(area.left(), y0, area.width(), usable * share)
             y0 += usable * share + gap
 
@@ -650,7 +697,7 @@ class ClipDetail(QWidget):
             return area.left() + min(max(t / span, 0.0), 1.0) * area.width()
 
         self._area = QRectF(area.left(), area.top(), area.width(), rects["rms"].bottom() - area.top())
-        for kind, title, _share in self.PANELS:
+        for kind, title, _share in panels:
             rect = rects[kind]
             p.drawImage(rect, self._image(kind, rect))
             p.setPen(QPen(FRAME, 1.0))
@@ -710,7 +757,8 @@ class ClipDetail(QWidget):
         for level in (0, -20, -40, -60):
             frac = level / CURVE_FLOOR_DB
             ytick(rms, min(max(frac, 0.08), 0.94), minus(f"{level}"))
-        names = {"wave": "Waveform (full scale = 1)", "spec": "Spectrogram (kHz)", "rms": "RMS (dBFS)"}
+        names = {"film": "Picture", "wave": "Waveform (full scale = 1)", "spec": "Spectrogram (kHz)",
+                 "rms": "RMS (dBFS)"}
         for kind, rect in rects.items():
             text = names[kind]
             box = QRectF(rect.left() + 4, rect.top() + 3, sfm.horizontalAdvance(text) + 8, sfm.height() + 2)

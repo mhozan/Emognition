@@ -410,3 +410,50 @@ def test_ranges_and_the_summary_read_well():
 def test_the_explanations_quote_the_detectors_constants():
     text = clips_help()
     assert "40 dB below the loudest frame" in text and "25 ms Hann" in text
+
+
+def test_clip_check_shows_each_stimulus_with_its_picture(app, calib, tmp_path):
+    """A sound file alone, a pair, a video with its own sound, a silent video, a pair out of step."""
+    import soundfile as sf
+
+    from emognition.video.synth import grey_frames, write_clip
+
+    rate, fps = 48000, 25
+    t = np.arange(int(1.2 * rate)) / rate
+    speech = np.where((t > 0.3) & (t < 0.9), 0.2 * np.sin(2 * np.pi * 220 * t), 0.0).astype(np.float32)
+    folder = tmp_path / "av"
+    folder.mkdir()
+    sf.write(folder / "a_hap_f.wav", speech, rate)
+    sf.write(folder / "b_sad_m.wav", speech, rate)
+    write_clip(str(folder / "b_sad_m.mkv"), grey_frames(30), fps, audio=speech)
+    write_clip(str(folder / "c_ang_f.mkv"), grey_frames(30), fps, audio=speech)
+    write_clip(str(folder / "d_neu_m.mkv"), grey_frames(30), fps, audio=np.zeros_like(speech))
+    sf.write(folder / "e_sca_f.wav", speech[: rate // 2], rate)                  # trimmed: out of step
+    write_clip(str(folder / "e_sca_f.mkv"), grey_frames(30), fps, audio=speech)
+
+    cc = calib.clip_check
+    cc.refresh(str(folder))
+    assert _wait(app, lambda: not cc.busy and cc.table_model.rowCount() == 5)
+    model = cc.table_model
+    rows = {c.filename: i for i, c in enumerate(model.clips)}
+    assert set(rows) == {"a_hap_f.wav", "b_sad_m.wav", "c_ang_f.mkv", "d_neu_m.mkv", "e_sca_f.wav"}
+    assert model.videos[rows["a_hap_f.wav"]] == ""
+    assert model.videos[rows["b_sad_m.wav"]] == "64×36 · 25.00 fps"
+    assert model.videos[rows["c_ang_f.mkv"]] == "64×36 · 25.00 fps · own sound"
+    assert "silent" in {f.key for f in model.flags[rows["d_neu_m.mkv"]]}
+    assert "pair" in {f.key for f in model.flags[rows["e_sca_f.wav"]]}
+    assert "5 clips (4 with video)" in cc.status.text()
+    assert not cc.table.isColumnHidden(2)                                        # the Video column
+
+    pair = cc.proxy.mapFromSource(model.index(rows["b_sad_m.wav"], 0))
+    cc.table.setCurrentIndex(pair)
+    assert _wait(app, lambda: cc.detail.clip is not None and cc.detail.clip.filename == "b_sad_m.wav"
+                 and cc.detail.picture is not None)
+    assert cc.detail.picture.lag_note == "The video's own sound lines up with this sound file."
+    cc.detail.resize(800, 420)
+    assert not cc.detail.grab().isNull()                                         # the strip paints
+
+    own = model.clips[rows["c_ang_f.mkv"]]
+    played = cc._playable(own)                                                   # its sound, written out
+    assert played.endswith(".wav") and sf.info(played).duration == pytest.approx(1.2, abs=0.01)
+    assert cc._playable(model.clips[rows["a_hap_f.wav"]]) == str(folder / "a_hap_f.wav")

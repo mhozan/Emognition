@@ -21,7 +21,7 @@ runner and the tests can all use it.
 """
 
 from .audio import extract_audio, read_audio
-from .decode import DecodedClip, DecodeStopped, budget_size, decode_stretch, filmstrip, fit_size
+from .decode import DecodedClip, DecodeStopped, budget_size, decode_stretch, fit_size
 from .ffmpeg import VideoError, ffmpeg_exe, ffmpeg_version
 from .loader import ClipLoader, ClipRequest
 from .probe import VideoInfo, probe
@@ -38,7 +38,6 @@ __all__ = [
     "extract_audio",
     "ffmpeg_exe",
     "ffmpeg_version",
-    "filmstrip",
     "fit_size",
     "probe",
     "read_audio",
