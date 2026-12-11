@@ -37,7 +37,8 @@ as a separate program; no FFmpeg code is linked into Emognition. The program
 comes from [imageio-ffmpeg](https://github.com/imageio/imageio-ffmpeg) 0.6.0
 (itself BSD-2-Clause), whose wheels carry a ready-built FFmpeg for each
 system: on Linux, John Van Sickle's static build of FFmpeg 7.0.2
-(https://johnvansickle.com/ffmpeg/); on Windows and macOS, FFmpeg 7.1.
+(https://johnvansickle.com/ffmpeg/); on Windows, gyan.dev's "essentials" build
+of FFmpeg 7.1 (https://www.gyan.dev/ffmpeg/builds/); on macOS, FFmpeg 7.1.
 
 - **Licence:** FFmpeg is licensed under the GNU LGPL 2.1 or later, and a build
   configured with `--enable-gpl` under the GNU GPL — version 3 or later when
