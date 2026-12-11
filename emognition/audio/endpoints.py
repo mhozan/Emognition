@@ -121,6 +121,17 @@ def speech_span(path: str, **kwargs) -> tuple[float, float]:
     return detect_endpoints(samples, rate, **kwargs)
 
 
+def trim_bounds(n: int, rate: int, onset_s: float, offset_s: float, pad_s: float = 0.10) -> tuple[int, int]:
+    """The samples :func:`trim_samples` keeps, as ``[start, end)`` of *n*.
+
+    ``(0, n)`` -- everything -- when the range is degenerate. A video's picture
+    is cut at exactly ``start / rate``, so sound and picture stay together.
+    """
+    start = max(0, int(round((onset_s - pad_s) * rate)))
+    end = min(n, int(round((offset_s + pad_s) * rate)))
+    return (start, end) if end > start else (0, n)
+
+
 def trim_samples(
     samples: np.ndarray,
     rate: int,
@@ -134,9 +145,5 @@ def trim_samples(
     plosive release bursts without adding perceptible dead air. Works for
     mono and multichannel.
     """
-    n = samples.shape[0]
-    start = max(0, int(round((onset_s - pad_s) * rate)))
-    end = min(n, int(round((offset_s + pad_s) * rate)))
-    if end <= start:
-        return samples  # degenerate; leave untouched
+    start, end = trim_bounds(samples.shape[0], rate, onset_s, offset_s, pad_s)
     return samples[start:end]

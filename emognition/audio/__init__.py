@@ -24,7 +24,17 @@ never modified).
 
 from .loudness import NormalizationMethod, apply_gain, gain_db_to_target, measure
 from .endpoints import detect_endpoints, speech_span, trim_samples
-from .preprocess import ClipPlan, BatchPlan, plan_batch, apply_plan
+from .preprocess import (
+    BatchPlan,
+    CalibratedClip,
+    CalibrationCancelled,
+    ClipPlan,
+    ClipSource,
+    apply_plan,
+    folder_sources,
+    plan_batch,
+    read_calibration,
+)
 from .tone import average_rms, calibration_tone
 from .source import read_audio
 from .sync import PAIR_TOLERANCE_S, SoundPlacement, SoundRecord, lag_between, where_sound_starts
@@ -46,7 +56,12 @@ __all__ = [
     "speech_span",
     "trim_samples",
     "ClipPlan",
+    "ClipSource",
     "BatchPlan",
+    "CalibratedClip",
+    "CalibrationCancelled",
+    "folder_sources",
+    "read_calibration",
     "plan_batch",
     "apply_plan",
 ]

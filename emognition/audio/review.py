@@ -124,7 +124,7 @@ def before_after(plan: BatchPlan, written: Sequence[Written] | None = None) -> l
     gains = [plan.gain_applied_db(c) for c in clips]
     if written is not None:
         by_name = {w.filename: w for w in written}
-        got = [by_name.get(c.filename) for c in clips]
+        got = [by_name.get(c.written_name) for c in clips]
         if any(w is None for w in got):
             raise ValueError("the written folder is missing some of the planned files")
     else:
@@ -143,15 +143,15 @@ def before_after(plan: BatchPlan, written: Sequence[Written] | None = None) -> l
         Metric(
             "lead", "Silence before speech", "ms", names,
             tuple(c.onset_s * 1000.0 for c in clips),
-            after((min(c.onset_s, c.pad_s) * 1000.0 for c in clips),
+            after(((c.onset_s - c.lead_trim_s) * 1000.0 for c in clips),
                   lambda w: w.onset_s * 1000.0),
-            reference=pad_ms, reference_label=f"pad {pad_ms:.0f} ms"),
+            reference=pad_ms if plan.trim else None, reference_label=f"pad {pad_ms:.0f} ms"),
         Metric(
             "tail", "Silence after speech", "ms", names,
             tuple((c.orig_duration - c.offset_s) * 1000.0 for c in clips),
-            after((min(c.orig_duration - c.offset_s, c.pad_s) * 1000.0 for c in clips),
+            after(((c.orig_duration - c.offset_s - c.tail_trim_s) * 1000.0 for c in clips),
                   lambda w: (w.duration - w.offset_s) * 1000.0),
-            reference=pad_ms, reference_label=f"pad {pad_ms:.0f} ms"),
+            reference=pad_ms if plan.trim else None, reference_label=f"pad {pad_ms:.0f} ms"),
         Metric(
             "loudness", TITLES[plan.method], unit, names,
             tuple(c.measured_db for c in clips),

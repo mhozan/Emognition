@@ -25,20 +25,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from emognition.audio import NormalizationMethod, apply_plan, plan_batch  # noqa: E402
-from emognition.audio.analysis import wav_files  # noqa: E402
+from emognition.audio import NormalizationMethod, apply_plan, folder_sources, plan_batch  # noqa: E402
 from emognition.audio.preprocess import DEFAULT_PAD_S  # noqa: E402
-
-
-def _wavs(folder: str) -> list[str]:
-    return wav_files(folder)
 
 
 def main(argv: list[str] | None = None) -> int:
     repo = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     parser = argparse.ArgumentParser(description="Loudness-normalize + trim recordings")
     parser.add_argument("input", nargs="?", default=os.path.join(repo, "assets", "audio"),
-                        help="folder of .wav recordings (default: assets/audio)")
+                        help="folder of sound files and/or videos (default: assets/audio)")
     parser.add_argument("--out", default=None,
                         help="output folder (default: <input>_calibrated)")
     parser.add_argument("--method", choices=[m.value for m in NormalizationMethod],
@@ -53,15 +48,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--yes", action="store_true", help="apply without confirmation")
     args = parser.parse_args(argv)
 
-    paths = _wavs(args.input)
+    try:
+        paths = folder_sources(args.input)     # sound files, and videos with their sound
+    except OSError as exc:
+        print(f"Cannot read {args.input}: {exc}", file=sys.stderr)
+        return 1
     if not paths:
-        print(f"No .wav files in {args.input}", file=sys.stderr)
+        print(f"No sound files or videos in {args.input}", file=sys.stderr)
         return 1
     out_dir = args.out or (os.path.normpath(args.input) + "_calibrated")
     method = NormalizationMethod(args.method)
 
     plan = plan_batch(paths, out_dir, method=method, target_db=args.target,
-                      pad_s=args.pad_ms / 1000.0)
+                      pad_s=args.pad_ms / 1000.0, trim=not args.no_trim)
+    for problem in plan.problems:
+        print(f"Can't calibrate: {problem}", file=sys.stderr)
 
     # Show the plan (this is the "confirmation" content).
     print(f"\nMethod: {method.value}  target: {plan.target_db:g} dB  "
@@ -86,11 +87,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     try:
-        written = apply_plan(plan, trim=not args.no_trim, normalize=not args.no_normalize)
-    except ValueError as exc:     # output folder == input folder, or name collisions
+        written = apply_plan(plan, normalize=not args.no_normalize)
+    except ValueError as exc:     # output folder == input folder, name collisions, a pair out of sync
         print(str(exc), file=sys.stderr)
         return 2
-    print(f"Wrote {len(written)} files to {out_dir}")
+    videos = f" and copied {plan.n_videos} videos" if plan.n_videos else ""
+    print(f"Wrote {len(written)} files{videos} to {out_dir}")
     return 0
 
 
