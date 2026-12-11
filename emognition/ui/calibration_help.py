@@ -84,6 +84,9 @@ TIPS: dict[str, str] = {
         "(speaker-01_emotion-angry_sex-f.wav) in place. Never overwrites a file; manifest rows "
         "follow their files."),
     "col_file": "The file name in this folder.",
+    "col_video": (
+        "The stimulus's picture: a video with the same name as its sound file. '(the same "
+        "file)' means the sound is the video's own track. Empty: an audio-only stimulus."),
     "col_recording": (
         "The recording's identifier: the legacy prefix (01 in 01_ang_f.wav) or the speaker "
         "entity of a BIDS-style name."),
@@ -199,6 +202,10 @@ any other key is kept.</li>
 <li><b>Legacy</b> (the MATLAB version's): <code>&lt;id&gt;_&lt;EMO&gt;_&lt;G&gt;.wav</code>
 with EMO = ANG, HAP, NEU, SAD or SCA and G = F or M, e.g. <code>01_ang_f.wav</code>.</li>
 </ul>
+<p>A <b>video</b> is named exactly as its sound would be
+(<code>speaker-01_emotion-happy_sex-f.mp4</code>). With a sound file of the same
+name beside it, that file is its sound; without one, the video's own sound track
+is. The table lists each such stimulus once.</p>
 <p>A file that matches neither is listed as UNRECOGNIZED and never played. A
 well-formed name with another emotion (calm, disgust, surprised&hellip;) is listed
 as <i>not one of the five emotions</i>: nothing is wrong with it, it just isn't
@@ -220,9 +227,10 @@ documents itself.</p>
 
 <h3>Rename legacy &rarr; canonical</h3>
 <p>Renames legacy files in place to BIDS-style names
-(<code>01_ang_f.wav</code> &rarr; <code>speaker-01_emotion-angry_sex-f.wav</code>).
-It is the only button in this window that changes the recordings folder: it never
-overwrites a file, and the manifest rows follow their files.</p>
+(<code>01_ang_f.wav</code> &rarr; <code>speaker-01_emotion-angry_sex-f.wav</code>),
+after asking. It is the only button in this window that changes the recordings
+folder: it never overwrites a file, a sound file and its video are renamed
+together or not at all, and the manifest rows follow their files.</p>
 """
 
 

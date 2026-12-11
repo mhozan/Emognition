@@ -105,21 +105,39 @@ SEXES_IN_ORDER: tuple[Sex, ...] = tuple(Sex)
 
 @dataclass(frozen=True, slots=True)
 class Stimulus:
-    """One audio stimulus: its file path plus the truth it encodes.
+    """One stimulus: its file path(s) plus the truth it encodes.
 
     ``emotion`` is the correct answer for this clip; ``sex`` is the speaker's sex;
     ``recording_id`` is the free-form prefix of the filename (everything before
     the ``_EMO_SEX.wav`` ending) -- e.g. a speaker/take label, kept so individual
     recordings can be identified and filtered in the reports.
+
+    ``path`` is the file that names the stimulus and carries its sound. ``video``
+    is its picture, when it has one ("" for the audio-only stimulus Emognition
+    always had). An audiovisual stimulus is therefore either a sound file plus a
+    video of the same name, or one video whose sound is its own track -- in which
+    case ``path`` and ``video`` are the same file (see naming/pairing.py).
     """
 
     path: str
     emotion: Emotion
     sex: Sex
     recording_id: str = ""
+    video: str = ""
 
     @property
     def filename(self) -> str:
         import os
 
         return os.path.basename(self.path)
+
+    @property
+    def video_filename(self) -> str:
+        """The video's file name; "" for an audio-only stimulus."""
+        import os
+
+        return os.path.basename(self.video)
+
+    @property
+    def has_video(self) -> bool:
+        return bool(self.video)

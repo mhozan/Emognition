@@ -37,7 +37,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..core.emotions import Emotion, Sex, Stimulus, TAG_TO_EMOTION, TAG_TO_SEX
-from ..core.stimuli import is_hidden, parse_stimulus_filename as _parse_legacy
+from ..core.stimuli import parse_stimulus_filename as _parse_legacy
 
 # Entity keys we understand, in canonical filename order. Unknown keys are kept
 # (appended after these, in their original order, when a file is renamed).
@@ -145,23 +145,6 @@ def parse_canonical(filename: str) -> Stimulus | None:
 def parse_any(filename: str) -> Stimulus | None:
     """Parse a canonical name, falling back to the legacy ``_EMO_G`` parser."""
     return parse_canonical(filename) or _parse_legacy(filename)
-
-
-def scan_stimuli(directory: str, *, extensions: tuple[str, ...] = (".wav",)) -> list[Stimulus]:
-    """Every parseable stimulus in *directory* (canonical OR legacy), sorted.
-
-    Use this for the experiment instead of the legacy-only core.scan_audio_dir,
-    so a calibrated/renamed corpus (BIDS names) is found too. Hidden files (see
-    :func:`~emognition.core.stimuli.is_hidden`) are never stimuli.
-    """
-    exts = tuple(e.lower() for e in extensions)
-    stimuli: list[Stimulus] = []
-    for name in sorted(os.listdir(directory)):
-        if name.lower().endswith(exts) and not is_hidden(name):
-            stim = parse_any(os.path.join(directory, name))
-            if stim is not None:
-                stimuli.append(stim)
-    return stimuli
 
 
 def entity_value(value: str) -> str:

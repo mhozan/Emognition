@@ -286,12 +286,19 @@ def _find_stimuli(folder: str):
             It used to be an uncaught ``FileNotFoundError``: a traceback in the
             log where the experimenter needed one plain sentence.
     """
+    from dataclasses import replace
+
+    from .core.stimuli import is_audio_name
     from .naming import scan_stimuli
 
     try:
         stimuli = scan_stimuli(folder)   # accepts canonical (BIDS) AND legacy names
     except OSError as exc:
         raise ValueError(f"Cannot read the stimulus folder {folder}: {exc.strerror or exc}") from exc
+    # A session presents sound files only for now: a stimulus's picture isn't shown
+    # yet, and one whose sound is inside its video can't be played. (Lifted when
+    # the session learns to play a video.)
+    stimuli = [replace(s, video="") for s in stimuli if is_audio_name(s.path)]
     if not stimuli:
         raise ValueError(f"No audio stimuli found in {folder}.")
     return stimuli

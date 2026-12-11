@@ -78,3 +78,29 @@ def test_scan_bundled_assets():
     assert len(stimuli) == 10
     assert {s.emotion for s in stimuli} == set(Emotion)
     assert {s.sex for s in stimuli} == {Sex.FEMALE, Sex.MALE}
+
+
+def test_the_bundled_clips_still_shuffle_into_the_same_order_for_a_seed():
+    """A recorded seed must reproduce its session: the scan's order may never change.
+
+    Pinned against 3.0.0-alpha.2 (before a stimulus could have a video), where the
+    scan was a sorted list of the folder's .wav names.
+    """
+    import random
+
+    from emognition.core import build_trial_list
+
+    def order(seed, **kwargs):
+        trials = build_trial_list(scan_stimuli(ASSETS_AUDIO), shuffle=True, rng=random.Random(seed), **kwargs)
+        return [s.filename.removeprefix("speaker-").removesuffix(".wav") for s in trials]
+
+    assert order(20261210) == [
+        "01_emotion-angry_sex-f", "02_emotion-happy_sex-f", "05_emotion-scared_sex-m",
+        "04_emotion-sad_sex-f", "03_emotion-neutral_sex-m", "01_emotion-angry_sex-m",
+        "02_emotion-happy_sex-m", "04_emotion-sad_sex-m", "03_emotion-neutral_sex-f",
+        "05_emotion-scared_sex-f"]
+    assert order(7, max_run=2) == [
+        "02_emotion-happy_sex-f", "03_emotion-neutral_sex-f", "05_emotion-scared_sex-f",
+        "02_emotion-happy_sex-m", "05_emotion-scared_sex-m", "04_emotion-sad_sex-f",
+        "01_emotion-angry_sex-m", "04_emotion-sad_sex-m", "01_emotion-angry_sex-f",
+        "03_emotion-neutral_sex-m"]

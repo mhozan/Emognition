@@ -175,3 +175,11 @@ def test_a_missing_or_empty_stimulus_folder_is_a_message_not_a_traceback(tmp_pat
         app._find_stimuli(str(tmp_path))
     (tmp_path / "01_hap_f.wav").write_bytes(b"")
     assert [s.filename for s in app._find_stimuli(str(tmp_path))] == ["01_hap_f.wav"]
+
+
+def test_a_session_still_presents_sound_files_only(tmp_path):
+    """Until the session can play a video: the sound file plays, the picture is ignored."""
+    for name in ("01_hap_f.wav", "01_hap_f.mp4", "02_sad_m.mp4"):
+        (tmp_path / name).write_bytes(b"")
+    stimuli = app._find_stimuli(str(tmp_path))
+    assert [(s.filename, s.video) for s in stimuli] == [("01_hap_f.wav", "")]

@@ -8,8 +8,9 @@
 
 """The stimulus manifest: ``stimuli.tsv`` (data) + ``stimuli.json`` (specs).
 
-This is the source of truth for the corpus. ``stimuli.tsv`` has one row per audio
-file and is edited in Excel; ``stimuli.json`` is the BIDS-style *data dictionary*
+This is the source of truth for the corpus. ``stimuli.tsv`` has one row per
+stimulus -- a sound file, a video, or the two together (see :mod:`.pairing`) --
+and is edited in Excel; ``stimuli.json`` is the BIDS-style *data dictionary*
 documenting every column (its meaning and allowed values), so the table is
 self-describing and validatable.
 
@@ -27,7 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..core.emotions import Emotion
-from ..core.stimuli import is_hidden
+from ..core.stimuli import MEDIA_EXTENSIONS, is_hidden
 from ..io.spreadsheet import neutralize, restore
 from .entities import (
     _EMOTION_VALUES,
@@ -37,6 +38,7 @@ from .entities import (
     parse_entities,
     to_canonical_filename,
 )
+from .pairing import MediaGroup, pairing_key, scan_folder
 
 # Entities that map onto manifest columns (everything else is carried verbatim).
 _COLUMN_ENTITIES = frozenset({"speaker", "emotion", "sex", "lang", "intensity"})
@@ -44,14 +46,17 @@ _COLUMN_ENTITIES = frozenset({"speaker", "emotion", "sex", "lang", "intensity"})
 _NAME_ONLY_ENTITIES = ("sentence", "take", "voice")
 
 MANIFEST_COLUMNS: tuple[str, ...] = (
-    "filename", "recording_id", "speaker", "emotion", "sex", "language",
+    "filename", "video", "recording_id", "speaker", "emotion", "sex", "language",
     "intensity", "word", "clipped", "trimmed", "normalized", "loudness_lufs",
-    "include", "notes",
+    "include", "notes", "source_file", "source_video",
 )
 
 # BIDS-style data dictionary: every column's meaning and allowed values ("specs").
 DATA_DICTIONARY: dict[str, dict] = {
-    "filename": {"Description": "Audio file name within this folder."},
+    "filename": {"Description": "The file that names the stimulus and carries its sound: "
+                                "a sound file, or a video whose sound is its own track."},
+    "video": {"Description": "The stimulus's video file (its picture); empty for an "
+                             "audio-only stimulus."},
     "recording_id": {"Description": "Free-form recording identifier (legacy prefix "
                                     "or the speaker entity)."},
     "speaker": {"Description": "Speaker/actor identifier."},
@@ -71,6 +76,10 @@ DATA_DICTIONARY: dict[str, dict] = {
     "include": {"Description": "Whether to include this clip in the experiment.",
                 "Type": "boolean"},
     "notes": {"Description": "Free-text notes (e.g. why excluded)."},
+    "source_file": {"Description": "The name this stimulus's sound file had in the database "
+                                   "it was imported from."},
+    "source_video": {"Description": "The name this stimulus's video had in the database it "
+                                    "was imported from."},
 }
 
 
@@ -96,9 +105,10 @@ def _b_in(text: str) -> bool | None:
 
 @dataclass(slots=True)
 class StimulusRecord:
-    """One row of the manifest (one audio file + its metadata)."""
+    """One row of the manifest (one stimulus: its file or files + its metadata)."""
 
     filename: str
+    video: str = ""             # the picture; "" for an audio-only stimulus
     recording_id: str = ""
     speaker: str = ""
     emotion: str = ""           # full word, e.g. "happy" (empty if unrecognized)
@@ -112,6 +122,8 @@ class StimulusRecord:
     loudness_lufs: float | None = None
     include: bool = True
     notes: str = ""
+    source_file: str = ""       # the sound file's name in the database it came from
+    source_video: str = ""      # ...and the video's
 
     @property
     def recognized(self) -> bool:
@@ -134,12 +146,13 @@ class StimulusRecord:
     def to_row(self) -> dict[str, str]:
         loud = "" if self.loudness_lufs is None else f"{self.loudness_lufs:.2f}"
         return {
-            "filename": self.filename, "recording_id": self.recording_id,
+            "filename": self.filename, "video": self.video, "recording_id": self.recording_id,
             "speaker": self.speaker, "emotion": self.emotion, "sex": self.sex,
             "language": self.language, "intensity": self.intensity, "word": self.word,
             "clipped": _b_out(self.clipped), "trimmed": _b_out(self.trimmed),
             "normalized": _b_out(self.normalized), "loudness_lufs": loud,
             "include": _b_out(self.include), "notes": self.notes,
+            "source_file": self.source_file, "source_video": self.source_video,
         }
 
     @classmethod
@@ -155,6 +168,7 @@ class StimulusRecord:
 
         return cls(
             filename=cell("filename"),
+            video=cell("video"),
             recording_id=cell("recording_id"),
             speaker=cell("speaker"),
             emotion=cell("emotion"),
@@ -168,6 +182,8 @@ class StimulusRecord:
             loudness_lufs=_float_in(cell("loudness_lufs")),
             include=_b_in(cell("include")) is not False,  # default include
             notes=cell("notes"),
+            source_file=cell("source_file"),
+            source_video=cell("source_video"),
         )
 
 
@@ -202,12 +218,21 @@ def _record_from_filename(directory: str, name: str) -> StimulusRecord:
     return record
 
 
-def build_manifest(directory: str, *, extensions: tuple[str, ...] = (".wav",)) -> list[StimulusRecord]:
-    """Bootstrap a manifest by parsing every audio filename in *directory*."""
-    exts = tuple(e.lower() for e in extensions)
-    names = sorted(f for f in os.listdir(directory)
-                   if f.lower().endswith(exts) and not is_hidden(f))
-    return [_record_from_filename(directory, n) for n in names]
+def _record_from_group(directory: str, group: MediaGroup) -> StimulusRecord:
+    """One stimulus's record: what its name says, plus which file is its picture."""
+    record = _record_from_filename(directory, group.name)
+    record.video = group.video
+    if group.extras:      # e.g. x.mov beside x.mp4: only one can be the picture
+        spare = "Not used (another file of this name is): " + ", ".join(group.extras) + "."
+        record.notes = f"{record.notes} {spare}".strip()
+    return record
+
+
+def build_manifest(directory: str, *,
+                   extensions: tuple[str, ...] = MEDIA_EXTENSIONS) -> list[StimulusRecord]:
+    """Bootstrap a manifest from the file names in *directory*: one record per stimulus."""
+    return [_record_from_group(directory, group)
+            for group in scan_folder(directory, extensions=extensions)]
 
 
 def write_manifest(records: Sequence[StimulusRecord], path: str) -> str:
@@ -245,13 +270,13 @@ def write_data_dictionary(path: str) -> str:
 
 def validate_against_folder(
     records: Sequence[StimulusRecord], directory: str,
-    *, extensions: tuple[str, ...] = (".wav",),
+    *, extensions: tuple[str, ...] = MEDIA_EXTENSIONS,
 ) -> tuple[list[str], list[str]]:
     """Reconcile manifest vs disk. Returns (missing_files, files_not_in_manifest)."""
     exts = tuple(e.lower() for e in extensions)
     on_disk = {f for f in os.listdir(directory)
                if f.lower().endswith(exts) and not is_hidden(f)}
-    in_manifest = {r.filename for r in records}
+    in_manifest = {name for r in records for name in (r.filename, r.video) if name}
     missing = sorted(in_manifest - on_disk)       # listed but not present
     extra = sorted(on_disk - in_manifest)          # present but not listed
     return missing, extra
@@ -290,13 +315,20 @@ def canonical_filename_for(record: StimulusRecord) -> str | None:
 def canonical_rename_plan(records: Sequence[StimulusRecord]) -> list[tuple[str, str]]:
     """Return (old_name, new_name) pairs to convert recognized files to canonical.
 
-    Files already in canonical form (or unrecognized) are skipped.
+    Files already in canonical form (or unrecognized) are skipped. A stimulus's
+    video gets the same new name as its sound file, so the two stay a pair.
     """
     plan: list[tuple[str, str]] = []
     for rec in records:
         canonical = canonical_filename_for(rec)
-        if canonical and canonical != rec.filename:
+        if not canonical:
+            continue
+        if canonical != rec.filename:
             plan.append((rec.filename, canonical))
+        if rec.video and rec.video != rec.filename:
+            new_video = os.path.splitext(canonical)[0] + os.path.splitext(rec.video)[1]
+            if new_video != rec.video:
+                plan.append((rec.video, new_video))
     return plan
 
 
@@ -322,6 +354,76 @@ def _bare_name(name: str) -> bool:
         and not any(sep and sep in name for sep in (os.sep, os.altsep, "/", "\\"))
 
 
+def _case_only(directory: str, old: str, new: str) -> bool:
+    """True if *new* is *old* in other letter case (or the very same file)."""
+    if old == new:
+        return False
+    if os.path.normcase(old) == os.path.normcase(new):
+        return True
+    src, dst = os.path.join(directory, old), os.path.join(directory, new)
+    return os.path.exists(dst) and os.path.samefile(src, dst)
+
+
+def _rename_problem(directory: str, old: str, new: str) -> str | None:
+    """Why *old* can't be renamed to *new* inside *directory*, or ``None`` if it can."""
+    if not (_bare_name(old) and _bare_name(new)):
+        return "not a plain file name"
+    if not os.path.exists(os.path.join(directory, old)):
+        return "file not found"
+    if os.path.exists(os.path.join(directory, new)) and not _case_only(directory, old, new):
+        return f"{new} already exists"
+    return None
+
+
+def _rename(directory: str, old: str, new: str) -> None:
+    """Rename one file. A change of letter case only goes through a temporary name."""
+    src, dst = os.path.join(directory, old), os.path.join(directory, new)
+    if _case_only(directory, old, new):
+        tmp = src + ".renaming"
+        os.rename(src, tmp)
+        os.rename(tmp, dst)
+    else:
+        os.rename(src, dst)
+
+
+def _by_stimulus(plan: Sequence[tuple[str, str]]) -> list[list[int]]:
+    """The plan's renames grouped by stimulus, as positions in *plan*.
+
+    A sound file and its video share a name, so they share a group.
+    """
+    groups: dict[str, list[int]] = {}
+    for index, (old, _new) in enumerate(plan):
+        groups.setdefault(pairing_key(old), []).append(index)
+    return list(groups.values())
+
+
+def _rename_together(directory: str, renames: Sequence[tuple[str, str]]) -> list[str | None]:
+    """Rename one stimulus's files, all or none.
+
+    Returns one entry per rename, in order: ``None`` if the file was renamed,
+    else the reason it wasn't.
+    """
+    problems = [_rename_problem(directory, old, new) for old, new in renames]
+    if any(problems):     # nothing is touched; the healthy file says why it stayed too
+        return [why or "its other file could not be renamed" for why in problems]
+    done: list[tuple[str, str]] = []
+    for position, (old, new) in enumerate(renames):
+        try:
+            _rename(directory, old, new)
+        except OSError as exc:
+            reasons: list[str | None] = [str(exc)] * len(renames)
+            for back, (was, now) in reversed(list(enumerate(done))):   # put the pair back together
+                try:
+                    _rename(directory, now, was)
+                    reasons[back] = "put back: its other file could not be renamed"
+                except OSError as undo:
+                    reasons[back] = f"renamed, but its other file was not ({undo})"
+            reasons[position] = str(exc)
+            return reasons
+        done.append((old, new))
+    return [None] * len(renames)
+
+
 def apply_rename_plan(directory: str, plan: Sequence[tuple[str, str]]) -> RenameResult:
     """Apply a rename plan inside *directory*; never overwrite, never leave it.
 
@@ -330,35 +432,18 @@ def apply_rename_plan(directory: str, plan: Sequence[tuple[str, str]]) -> Rename
     * An existing target is never overwritten (reported as a collision).
     * A change of letter case only (``A.wav`` -> ``a.wav``) goes through a
       temporary name, because on Windows/macOS the target "already exists".
-    * One failing rename doesn't stop the rest; everything is reported.
+    * A stimulus's files (a sound file and its video share a name) are renamed
+      together or not at all: half a pair under a new name would be a second,
+      wrong stimulus.
+    * One failing rename doesn't stop the rest; everything is reported, in the
+      plan's order.
     """
-    applied: list[tuple[str, str]] = []
-    skipped: list[tuple[str, str, str]] = []
-    for old, new in plan:
-        if not (_bare_name(old) and _bare_name(new)):
-            skipped.append((old, new, "not a plain file name"))
-            continue
-        src, dst = os.path.join(directory, old), os.path.join(directory, new)
-        if not os.path.exists(src):
-            skipped.append((old, new, "file not found"))
-            continue
-        case_only = old != new and os.path.normcase(old) == os.path.normcase(new) or (
-            old != new and os.path.exists(dst) and os.path.samefile(src, dst)
-        )
-        if os.path.exists(dst) and not case_only:
-            skipped.append((old, new, f"{new} already exists"))
-            continue
-        try:
-            if case_only:
-                tmp = src + ".renaming"
-                os.rename(src, tmp)
-                os.rename(tmp, dst)
-            else:
-                os.rename(src, dst)
-        except OSError as exc:
-            skipped.append((old, new, str(exc)))
-            continue
-        applied.append((old, new))
+    reasons: dict[int, str | None] = {}
+    for positions in _by_stimulus(plan):
+        outcome = _rename_together(directory, [plan[i] for i in positions])
+        reasons.update(zip(positions, outcome))
+    applied = [pair for i, pair in enumerate(plan) if reasons[i] is None]
+    skipped = [(old, new, reasons[i]) for i, (old, new) in enumerate(plan) if reasons[i] is not None]
     return RenameResult(applied=applied, skipped=skipped)
 
 
@@ -372,19 +457,24 @@ def merge_manifest(
 
     Fields that come from the file name (emotion, sex, speaker, ...) are taken
     from *fresh*; what people typed (word, notes, include, processing flags,
-    loudness) is kept from *existing* -- rebuilding stimuli.tsv used to wipe it.
-    *renamed* (old, new) pairs let a row follow its file to a new name.
+    loudness) and where the files came from is kept from *existing* --
+    rebuilding stimuli.tsv used to wipe it. *renamed* (old, new) pairs let a row
+    follow its file to a new name. Rows are matched by the stimulus's name
+    without its extension, so a row also survives its sound moving from the
+    video's own track (``x.mp4``) to a separate file (``x.wav``).
     """
     new_name = dict(renamed)
-    kept = {new_name.get(r.filename, r.filename): r for r in existing}
+    kept = {pairing_key(new_name.get(r.filename, r.filename)): r for r in existing}
     merged: list[StimulusRecord] = []
     for rec in fresh:
-        old = kept.get(rec.filename)
+        old = kept.get(pairing_key(rec.filename))
         if old is not None:
             rec.word, rec.notes, rec.include = old.word, old.notes, old.include
             rec.clipped, rec.trimmed, rec.normalized = old.clipped, old.trimmed, old.normalized
             rec.loudness_lufs = old.loudness_lufs
             rec.language = rec.language or old.language
             rec.intensity = rec.intensity or old.intensity
+            rec.source_file = rec.source_file or old.source_file
+            rec.source_video = rec.source_video or old.source_video
         merged.append(rec)
     return merged

@@ -242,12 +242,35 @@ def test_inspect_says_why_a_clip_is_not_used(app, calib, tmp_path):
         (tmp_path / name).write_bytes(b"")
     calib.folder.setText(str(tmp_path))
     calib._inspect_stimuli()
-    statuses = {calib.stim_table.item(r, 0).text(): calib.stim_table.item(r, 4).text() for r in range(3)}
+    statuses = {calib.stim_table.item(r, 0).text(): calib.stim_table.item(r, 5).text() for r in range(3)}
     assert statuses == {"notes.wav": "UNRECOGNIZED",
                         "speaker-01_emotion-calm_sex-f.wav": "not one of the five emotions (calm)",
                         "speaker-01_emotion-sad_sex-f.wav": "ok"}
     assert calib.stim_status.text() == ("1/3 recognized. 1 not one of the five emotions (not used). "
                                         "1 with a name that can't be read.")
+
+
+def test_a_video_and_its_sound_are_one_row_and_are_renamed_together(app, calib, tmp_path):
+    for name in ("01_ang_f.wav", "01_ang_f.mp4", "02_hap_m.mp4"):
+        (tmp_path / name).write_bytes(b"")
+    calib.folder.setText(str(tmp_path))
+    calib._inspect_stimuli()
+    rows = [[calib.stim_table.item(r, c).text() for c in (0, 1, 5)] for r in range(calib.stim_table.rowCount())]
+    assert rows == [["01_ang_f.wav", "01_ang_f.mp4", "ok"], ["02_hap_m.mp4", "(the same file)", "ok"]]
+    assert calib.stim_status.text() == "2/2 recognized."
+
+    asked = []
+    calib._confirm = lambda *a: asked.append(a) or False           # "No": nothing happens
+    calib._rename_canonical()
+    assert "Rename 3 files" in asked[0][1] and "01_ang_f.wav" in asked[0][2]
+    assert calib.stim_status.text() == "Nothing renamed." and (tmp_path / "01_ang_f.wav").exists()
+
+    calib._confirm = lambda *a: True
+    calib._rename_canonical()
+    assert sorted(f.name for f in tmp_path.iterdir()) == [
+        "speaker-01_emotion-angry_sex-f.mp4", "speaker-01_emotion-angry_sex-f.wav",
+        "speaker-02_emotion-happy_sex-m.mp4"]
+    assert calib.stim_status.text() == "Renamed 3 file(s)."
 
 
 # -- SPL tone ------------------------------------------------------------------------

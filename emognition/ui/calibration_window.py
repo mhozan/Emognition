@@ -44,6 +44,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSplitter,
     QTableWidget,
@@ -153,6 +154,21 @@ def _row(*items) -> QHBoxLayout:
             row.addWidget(item)
     row.addStretch(1)
     return row
+
+
+def rename_question(plan) -> str:
+    """The question asked before a rename: how many files, and what stays safe."""
+    n = len(plan)
+    return (f"Rename {n} file{'s' if n != 1 else ''} in this folder to BIDS-style names? "
+            "No file is overwritten, and a sound file and its video are renamed together.")
+
+
+def rename_preview(plan, shown: int = 4) -> str:
+    """The first few renames, for the confirmation's small print."""
+    lines = [f"{old}  \u2192  {new}" for old, new in plan[:shown]]
+    if len(plan) > shown:
+        lines.append(f"\u2026 and {len(plan) - shown} more")
+    return "\n".join(lines)
 
 
 def stimuli_summary(records) -> str:
@@ -270,8 +286,9 @@ class CalibrationWindow(QWidget):
 
     def _stimuli_tab(self) -> QWidget:
         self.stim_table = _table(
-            ["File", "Recording ID", "Emotion", "Sex", "Status"],
-            [TIPS["col_file"], TIPS["col_recording"], TIPS["col_emotion"], TIPS["col_sex"], TIPS["col_status"]])
+            ["File", "Video", "Recording ID", "Emotion", "Sex", "Status"],
+            [TIPS["col_file"], TIPS["col_video"], TIPS["col_recording"], TIPS["col_emotion"],
+             TIPS["col_sex"], TIPS["col_status"]])
         self.stim_status = _status()
         self.balance = BalanceChart()
         inspect = self._button("Inspect", TIPS["inspect"])
@@ -313,7 +330,8 @@ class CalibrationWindow(QWidget):
             return
         self._stim_for = folder
         _fill(self.stim_table, [
-            [r.filename, r.recording_id, r.emotion or "?", r.sex or "?", r.status]
+            [r.filename, r.video if r.video != r.filename else "(the same file)",
+             r.recording_id, r.emotion or "?", r.sex or "?", r.status]
             for r in recs
         ])
         self._show_balance(recs)
@@ -358,6 +376,9 @@ class CalibrationWindow(QWidget):
         if not plan:
             self.stim_status.setText("Nothing to rename (already canonical).")
             return
+        if not self._confirm("Rename files?", rename_question(plan), rename_preview(plan)):
+            self.stim_status.setText("Nothing renamed.")
+            return
         result = apply_rename_plan(folder, plan)
         if result.applied and os.path.exists(os.path.join(folder, "stimuli.tsv")):
             self._write_manifest(renamed=result.applied)   # rows follow their files
@@ -365,6 +386,18 @@ class CalibrationWindow(QWidget):
         self.clip_check.forget()                             # the file names changed
         self._plan_for = self._tone_for = None
         self.stim_status.setText(result.summary())
+
+    def _confirm(self, title: str, text: str, detail: str = "") -> bool:
+        """Ask before doing something to the recordings folder (default: No)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(title)
+        box.setText(text)
+        if detail:
+            box.setInformativeText(detail)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        return box.exec() == QMessageBox.StandardButton.Yes
 
     # -- Clip check ---------------------------------------------------------
 

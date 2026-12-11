@@ -13,6 +13,7 @@ The corpus is described two ways that stay in sync:
 * **Filenames** -- canonical key-value "entities" (BIDS-style), e.g.
   ``speaker-01_emotion-happy_sex-f.wav``. Legacy ``..._EMO_G.wav`` names are still
   understood, and can be converted to canonical names. See :mod:`.entities`.
+  A video of the same name is the stimulus's picture. See :mod:`.pairing`.
 * **A sidecar manifest** -- ``stimuli.tsv`` (one row per file, editable in Excel)
   plus ``stimuli.json`` (a data dictionary: every column's meaning + allowed
   values). This is the source of truth, and the place rich/optional metadata
@@ -31,9 +32,9 @@ from .entities import (
     parse_any,
     parse_canonical,
     parse_entities,
-    scan_stimuli,
     to_canonical_filename,
 )
+from .pairing import MediaGroup, group_files, pairing_key, scan_folder, scan_stimuli
 from .manifest import (
     DATA_DICTIONARY,
     MANIFEST_COLUMNS,
@@ -58,8 +59,13 @@ __all__ = [
     "parse_entities",
     "parse_canonical",
     "parse_any",
-    "scan_stimuli",
     "to_canonical_filename",
+    # pairing
+    "MediaGroup",
+    "group_files",
+    "pairing_key",
+    "scan_folder",
+    "scan_stimuli",
     # manifest
     "StimulusRecord",
     "MANIFEST_COLUMNS",

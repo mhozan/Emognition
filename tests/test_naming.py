@@ -268,3 +268,95 @@ def test_sentence_take_and_voice_have_a_fixed_place_in_the_name():
                          speaker="02", emotion="sad", sex="f")
     assert canonical_rename_plan([rec]) == [
         (rec.filename, "speaker-02_emotion-sad_sex-f_sentence-2_take-1_voice-song.wav")]
+
+
+# --- a video and its sound: one stimulus ---------------------------------------------
+
+def test_files_of_one_name_are_one_stimulus(tmp_path):
+    from emognition.naming import group_files, scan_folder
+
+    _touch(tmp_path,
+           "01_ang_f.wav", "01_ang_f.mp4",            # a sound file and its video
+           "02_hap_m.mp4",                            # a video with its own sound
+           "03_sad_f.wav",                            # sound alone, as always
+           "04_neu_m.MP4", "04_NEU_M.wav",            # letter case doesn't matter
+           "05_sca_f.mp4", "05_sca_f.mov",            # two videos: only one is the picture
+           "._01_ang_f.mp4", "notes.txt")
+    groups = {g.name: g for g in scan_folder(str(tmp_path))}
+    assert list(groups) == ["01_ang_f.wav", "02_hap_m.mp4", "03_sad_f.wav", "04_NEU_M.wav", "05_sca_f.mp4"]
+    assert groups["01_ang_f.wav"].video == "01_ang_f.mp4"
+    assert groups["02_hap_m.mp4"].sound == "" and groups["02_hap_m.mp4"].video == "02_hap_m.mp4"
+    assert groups["03_sad_f.wav"].video == ""
+    assert groups["04_NEU_M.wav"].video == "04_neu_m.MP4"
+    assert groups["05_sca_f.mp4"].extras == ("05_sca_f.mov",)        # .mp4 before .mov
+    assert group_files(["b_hap_f.wav", "a_hap_f.wav"])[0].name == "a_hap_f.wav"
+
+    stimuli = scan_stimuli(str(tmp_path))
+    assert [(s.filename, s.video_filename) for s in stimuli] == [
+        ("01_ang_f.wav", "01_ang_f.mp4"), ("02_hap_m.mp4", "02_hap_m.mp4"), ("03_sad_f.wav", ""),
+        ("04_NEU_M.wav", "04_neu_m.MP4"), ("05_sca_f.mp4", "05_sca_f.mp4")]
+    assert stimuli[0].has_video and not stimuli[2].has_video
+    assert stimuli[0].video == str(tmp_path / "01_ang_f.mp4")
+    # Sound files alone: exactly the list sessions have always shuffled from.
+    assert [s.filename for s in scan_stimuli(str(tmp_path), extensions=(".wav",))] == [
+        "01_ang_f.wav", "03_sad_f.wav", "04_NEU_M.wav"]
+
+
+def test_the_manifest_has_one_row_per_stimulus_and_names_its_video(tmp_path):
+    _touch(tmp_path, "01_ang_f.wav", "01_ang_f.mp4", "02_hap_m.mp4", "05_sca_f.mp4", "05_sca_f.mov")
+    recs = build_manifest(str(tmp_path))
+    assert [(r.filename, r.video) for r in recs] == [
+        ("01_ang_f.wav", "01_ang_f.mp4"), ("02_hap_m.mp4", "02_hap_m.mp4"), ("05_sca_f.mp4", "05_sca_f.mp4")]
+    assert "05_sca_f.mov" in recs[2].notes
+    path = write_manifest(recs, str(tmp_path / "stimuli.tsv"))
+    assert [(r.filename, r.video) for r in read_manifest_tsv(path)] == [(r.filename, r.video) for r in recs]
+    missing, extra = validate_against_folder(recs, str(tmp_path))
+    assert missing == [] and extra == ["05_sca_f.mov"]               # the unused twin is reported
+
+
+def test_a_pair_is_renamed_together_or_not_at_all(tmp_path, monkeypatch):
+    from emognition.naming import apply_rename_plan, manifest
+
+    _touch(tmp_path, "01_ang_f.wav", "01_ang_f.mp4", "02_hap_m.wav", "02_hap_m.mp4")
+    plan = canonical_rename_plan(build_manifest(str(tmp_path)))
+    assert plan == [
+        ("01_ang_f.wav", "speaker-01_emotion-angry_sex-f.wav"),
+        ("01_ang_f.mp4", "speaker-01_emotion-angry_sex-f.mp4"),
+        ("02_hap_m.wav", "speaker-02_emotion-happy_sex-m.wav"),
+        ("02_hap_m.mp4", "speaker-02_emotion-happy_sex-m.mp4")]
+
+    # The first pair's video can't take its new name: its sound file stays put too.
+    _touch(tmp_path, "speaker-01_emotion-angry_sex-f.mp4")
+    result = apply_rename_plan(str(tmp_path), plan)
+    assert result.applied == plan[2:]
+    assert [(old, why) for old, _new, why in result.skipped] == [
+        ("01_ang_f.wav", "its other file could not be renamed"),
+        ("01_ang_f.mp4", "speaker-01_emotion-angry_sex-f.mp4 already exists")]
+    assert (tmp_path / "01_ang_f.wav").exists() and (tmp_path / "01_ang_f.mp4").exists()
+
+    # A rename that fails half way puts the first file back.
+    _touch(tmp_path, "03_sad_f.wav", "03_sad_f.mp4")
+    real = os.rename
+
+    def failing(src, dst):
+        if str(dst).endswith("emotion-sad_sex-f.mp4"):
+            raise OSError("in use")
+        real(src, dst)
+
+    monkeypatch.setattr(manifest.os, "rename", failing)
+    result = apply_rename_plan(str(tmp_path), [
+        ("03_sad_f.wav", "speaker-03_emotion-sad_sex-f.wav"), ("03_sad_f.mp4", "speaker-03_emotion-sad_sex-f.mp4")])
+    assert result.applied == []
+    assert [why for _o, _n, why in result.skipped] == ["put back: its other file could not be renamed", "in use"]
+    assert (tmp_path / "03_sad_f.wav").exists() and not (tmp_path / "speaker-03_emotion-sad_sex-f.wav").exists()
+
+
+def test_a_manifest_row_survives_its_sound_moving_out_of_the_video(tmp_path):
+    from emognition.naming import merge_manifest
+
+    old = [StimulusRecord(filename="x_hap_f.mp4", video="x_hap_f.mp4", emotion="happy", sex="f",
+                          word="Kids are talking by the door", source_video="01-01-03-01-01-01-02.mp4")]
+    _touch(tmp_path, "x_hap_f.mp4", "x_hap_f.wav")              # calibration wrote the sound file
+    merged = merge_manifest(build_manifest(str(tmp_path)), old)
+    assert [(r.filename, r.video, r.word, r.source_video) for r in merged] == [
+        ("x_hap_f.wav", "x_hap_f.mp4", "Kids are talking by the door", "01-01-03-01-01-01-02.mp4")]
