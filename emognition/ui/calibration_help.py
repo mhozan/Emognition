@@ -150,8 +150,19 @@ TIPS: dict[str, str] = {
         "Nothing is written."),
     "apply": (
         "Write trimmed, loudness-matched copies to a new folder (same names, same sample format) "
-        f"plus {SIDECAR_NAME}; the originals are never changed. Then every clip is measured "
-        "again, so the charts show what was written."),
+        f"plus {SIDECAR_NAME}; the originals are never changed. Videos are copied unchanged, "
+        "with a record of where each calibrated sound starts in its video. Then every clip is "
+        "measured again, so the charts show what was written."),
+    "cancel_apply": (
+        "Stop after the clip being written. The new folder is then incomplete (and has no "
+        f"{SIDECAR_NAME}): don't use it; Apply again to finish it."),
+    "trim": (
+        "Cut the silence before and after the speech, keeping this much on each side. Off: "
+        "only the level is changed, and clips keep their full length. A video is never cut: "
+        "the session shows the stretch of it that matches the calibrated sound."),
+    "pad": (
+        f"Silence kept before the start and after the end of the speech ({_PAD_MS:.0f} ms by "
+        "default). More keeps more of a face's lead-in before the first word."),
     "use_calibrated": (
         "Point this window at the calibrated folder: check it in Clip check, and set the SPL "
         "tone from the set you will actually present."),
@@ -170,6 +181,8 @@ TIPS: dict[str, str] = {
     "col_peak": "Highest sample, dBFS: before -> after the gain.",
     "col_gain": "The gain applied: target minus measured, less where the peak ceiling caps it.",
     "col_note": (
+        "A clip whose sound file and video disagree in length, with nothing to say where the "
+        "sound belongs, can't be calibrated: Apply refuses until it is fixed. "
         f"PEAK-LIMITED: reaching the target would push a sample above "
         f"{minus(f'{DEFAULT_CEILING_DB:g}')} dBFS, so the gain stops there and the clip stays "
         "quieter than the target by the amount shown."),
@@ -348,11 +361,27 @@ trailing silence &mdash; and breaths or noise quieter than the threshold.</p>
 
 <h3>Trimming and padding</h3>
 <p>Calibration keeps from {_PAD_MS:.0f} ms before the start of speech to
-{_PAD_MS:.0f} ms after its end, cut at the file's own edges: enough to protect
-soft onsets (/f/, /s/, /h/) and release bursts without audible dead air.
-<b>Silence is never added</b>: a file with less margin keeps what it has. So
-before calibration a clip carries whatever silence was recorded; after it, at
-most {_PAD_MS:.0f} ms on each side.</p>
+{_PAD_MS:.0f} ms after its end (the <b>keep</b> field), cut at the file's own
+edges: enough to protect soft onsets (/f/, /s/, /h/) and release bursts without
+audible dead air. <b>Silence is never added</b>: a file with less margin keeps
+what it has. So before calibration a clip carries whatever silence was
+recorded; after it, at most {_PAD_MS:.0f} ms on each side. With <b>Trim
+silence</b> off, only the level changes.</p>
+
+<h3>Videos</h3>
+<p>A stimulus with a picture is calibrated through its sound: the sound file of
+the same name, or else the video's own sound track (written out as a
+<code>.wav</code> of the same name). The video itself is <b>copied
+unchanged</b> &mdash; never re-encoded, never cut. Trimming shortens the sound,
+so <code>{SIDECAR_NAME}</code> records where the calibrated sound's first
+sample falls in its video, and a session shows only that stretch of picture:
+sound and lips stay together, to the sample.</p>
+<p>A separate sound file is taken to start with the video's first frame (how
+databases publish their recordings). When the two lengths differ by more than
+50 ms and no record says why &mdash; typically a sound file trimmed elsewhere
+beside its untrimmed video &mdash; that clip can't be calibrated: playing it
+would put voice and lips out of step. Use the untrimmed sound file, or remove it
+to use the video's own sound.</p>
 
 <h3>Loudness</h3>
 <ul>
@@ -375,10 +404,11 @@ it, the gain stops so the peak lands exactly there, and the clip is flagged
 
 <h3>What Apply writes</h3>
 <p>A new folder <code>&lt;folder&gt;_calibrated</code>: the same file names and
-sample format (16-bit stays 16-bit), and <code>{SIDECAR_NAME}</code> with the
-method, target, ceiling, padding and every file's trims and gain, for the
-methods section. The originals are never changed. Point the setup window's
-<b>Audio folder</b> at the calibrated folder to use it.</p>
+sample format (16-bit stays 16-bit), the videos, the folder's README, licence
+and citation files, and <code>{SIDECAR_NAME}</code> with the method, target,
+ceiling, padding and every file's trims and gain (and, for a video, where its
+sound starts), for the methods section. The originals are never changed. Point
+the setup window's <b>Audio folder</b> at the calibrated folder to use it.</p>
 
 <h3>Reaction times</h3>
 <p>Answers are taken once a clip has finished playing. The <b>file-offset

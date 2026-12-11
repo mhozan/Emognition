@@ -97,6 +97,90 @@ def test_preview_and_apply_run_in_the_background(app, calib, two_clips, tmp_path
     assert calib.folder.text() == str(tmp_path / "in_calibrated")
 
 
+def test_trimming_can_be_switched_off_and_the_padding_changed(app, calib, two_clips, tmp_path):
+    import soundfile as sf
+
+    calib.folder.setText(str(two_clips))
+    calib.trim.setChecked(False)
+    assert not calib.pad.isEnabled() and calib._plan_for is None          # the preview is out of date
+    calib._preview_loudness()
+    assert _wait(app, lambda: calib._busy is None and calib._plan is not None)
+    assert not calib._plan.trim and "nothing trimmed" in calib.loud_status.text()
+    calib._apply_loudness()
+    assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files"))
+    for clip in calib._plan.clips:                                         # full length kept
+        assert sf.info(str(tmp_path / "in_calibrated" / clip.filename)).duration == pytest.approx(clip.orig_duration)
+
+    calib.trim.setChecked(True)
+    calib.pad.setValue(300)
+    calib._preview_loudness()
+    assert _wait(app, lambda: calib._busy is None and calib._plan is not None and calib._plan.trim)
+    assert calib._plan.pad_s == pytest.approx(0.3)
+
+
+def test_a_video_is_calibrated_through_its_sound_and_copied(app, calib, tmp_path):
+    from emognition.video.synth import grey_frames, write_clip
+
+    folder = tmp_path / "av"
+    folder.mkdir()
+    rate = 48000
+    t = np.arange(int(0.4 * rate)) / rate
+    sound = np.concatenate([np.zeros(int(0.4 * rate)), 0.05 * np.sin(2 * np.pi * 220 * t), np.zeros(int(0.4 * rate))])
+    write_clip(str(folder / "x_hap_f.mkv"), grey_frames(30), 25, audio=sound)
+    shutil.copy(_bundled_wavs()[0], folder)
+    calib.folder.setText(str(folder))
+    calib._count_files()
+    assert calib.folder_info.text() == "2 clips, 1 with video"
+    calib._preview_loudness()
+    assert _wait(app, lambda: calib._busy is None and calib._plan is not None)
+    assert [c.filename for c in calib._plan.clips] == [os.path.basename(_bundled_wavs()[0]), "x_hap_f.mkv"]
+    calib._apply_loudness()
+    assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files and copied 1 video to"))
+    out = tmp_path / "av_calibrated"
+    assert (out / "x_hap_f.wav").exists() and (out / "x_hap_f.mkv").read_bytes() == (folder / "x_hap_f.mkv").read_bytes()
+
+
+def test_a_pair_out_of_step_is_shown_and_never_written(app, calib, tmp_path):
+    import soundfile as sf
+    from emognition.video.synth import grey_frames, write_clip
+
+    folder = tmp_path / "pair"
+    folder.mkdir()
+    write_clip(str(folder / "x_hap_f.mkv"), grey_frames(30), 25)
+    sf.write(folder / "x_hap_f.wav", 0.1 * np.sin(np.arange(24000) * 0.05), 48000)    # 0.5 s, video 1.2 s
+    calib.folder.setText(str(folder))
+    calib._preview_loudness()
+    assert _wait(app, lambda: calib._busy is None and calib._plan is not None)
+    assert "can't be calibrated (see Note)" in calib.loud_status.text()
+    note = calib.loud_table.item(0, calib.loud_table.columnCount() - 1).text()
+    assert "x_hap_f.wav lasts 0.50 s but x_hap_f.mkv lasts 1.20 s" in note
+    calib._apply_loudness()
+    assert calib.loud_status.text().startswith("Nothing written: x_hap_f.wav lasts")
+    assert not (tmp_path / "pair_calibrated").exists()
+
+
+def test_apply_can_be_cancelled(app, calib, two_clips, monkeypatch):
+    import time
+
+    from emognition.audio import CalibrationCancelled
+
+    def slow_apply(plan, *, progress=None, should_stop=None, **_kwargs):
+        while not should_stop():
+            time.sleep(0.005)
+        raise CalibrationCancelled(f"Stopped after 0 of {len(plan.clips)} clips; {plan.out_dir} is incomplete.")
+
+    monkeypatch.setattr(calibration_window, "apply_plan", slow_apply)
+    calib.folder.setText(str(two_clips))
+    calib._preview_loudness()
+    assert _wait(app, lambda: calib._busy is None and calib._plan is not None)
+    calib._apply_loudness()
+    assert not calib.cancel_apply.isHidden()
+    calib.cancel_apply.click()
+    assert _wait(app, lambda: calib._busy is None)
+    assert calib.loud_status.text().startswith("Stopped after 0 of 2 clips")
+    assert calib.cancel_apply.isHidden()
+
+
 def test_unreadable_folder_is_reported_not_fatal(app, calib, tmp_path):
     calib.folder.setText(str(tmp_path / "does-not-exist"))
     calib._preview_loudness()

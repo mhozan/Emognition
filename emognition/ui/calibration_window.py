@@ -38,6 +38,7 @@ import sys
 from PyQt6.QtCore import QProcess, Qt, QThreadPool, QTimer
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -46,6 +47,7 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -55,8 +57,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..audio import NormalizationMethod, apply_plan, average_rms, plan_batch
-from ..audio.analysis import db, wav_files
+from ..audio import NormalizationMethod, apply_plan, average_rms, folder_sources, plan_batch
+from ..audio.analysis import db
+from ..audio.preprocess import DEFAULT_PAD_S
 from ..audio.review import before_after, in_sentence, measure_written
 from ..config import DEFAULT_VOLUME
 from ..core.emotions import EMOTIONS_IN_ORDER
@@ -66,6 +69,7 @@ from ..naming import (
     canonical_rename_plan,
     merge_manifest,
     read_manifest_tsv,
+    scan_folder,
     write_data_dictionary,
     write_manifest,
 )
@@ -154,6 +158,13 @@ def _row(*items) -> QHBoxLayout:
             row.addWidget(item)
     row.addStretch(1)
     return row
+
+
+def clip_count(groups) -> str:
+    """The folder line: ``10 clips``, or ``36 clips, 36 with video``."""
+    n, videos = len(groups), sum(1 for g in groups if g.video)
+    text = f"{n} clip{'s' if n != 1 else ''}"
+    return text + (f", {videos} with video" if videos else "")
 
 
 def rename_question(plan) -> str:
@@ -426,10 +437,24 @@ class CalibrationWindow(QWidget):
         self.method.currentIndexChanged.connect(self._on_method_changed)
         method_label = QLabel("Equalise")
         method_label.setToolTip(TIPS["method"])
+        self.trim = QCheckBox("Trim silence, keep")
+        self.trim.setChecked(True)
+        self.trim.setToolTip(TIPS["trim"])
+        self.pad = QSpinBox()
+        self.pad.setRange(0, 1000)
+        self.pad.setSingleStep(10)
+        self.pad.setSuffix(" ms")
+        self.pad.setValue(round(DEFAULT_PAD_S * 1000))
+        self.pad.setToolTip(TIPS["pad"])
+        self.trim.toggled.connect(self._on_trim_changed)
+        self.pad.valueChanged.connect(self._on_trim_changed)
         preview = self._button("Preview", TIPS["preview"])
         preview.clicked.connect(lambda: self._preview_loudness())
         self.apply_btn = self._button("Apply", TIPS["apply"])
         self.apply_btn.clicked.connect(self._apply_loudness)
+        self.cancel_apply = self._button("Cancel", TIPS["cancel_apply"], secondary=True)
+        self.cancel_apply.clicked.connect(self._cancel_apply)
+        self.cancel_apply.hide()
         self.use_calibrated = self._button("Check the calibrated folder", TIPS["use_calibrated"], secondary=True)
         self.use_calibrated.clicked.connect(self._use_calibrated)
         self.use_calibrated.hide()
@@ -446,7 +471,8 @@ class CalibrationWindow(QWidget):
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(_row(method_label, self.method, 12, preview, self.apply_btn, 12, self.use_calibrated))
+        layout.addLayout(_row(method_label, self.method, 12, self.trim, self.pad, 12, preview,
+                              self.apply_btn, self.cancel_apply, 12, self.use_calibrated))
         layout.addWidget(self.loud_status)
         layout.addWidget(split, 1)
         outer, self.loud_help = self._with_help(content, loudness_help())
@@ -494,12 +520,18 @@ class CalibrationWindow(QWidget):
         if self.isVisible() and self.tabs.currentIndex() == 2:
             self._preview_loudness(queue=True)
 
+    def _on_trim_changed(self, *_args) -> None:
+        """Trimming on/off or a new padding: the preview is out of date."""
+        self.pad.setEnabled(self.trim.isChecked())
+        self._on_method_changed(0)
+
     def _preview_loudness(self, queue: bool = False) -> None:
         folder = self.folder.text()
         out = _calibrated_dir(folder)
         method = self.method.currentData()
-        self._start_task(lambda job: (folder, plan_batch(wav_files(folder), out, method=method,
-                                                         progress=job.report)),
+        trim, pad_s = self.trim.isChecked(), self.pad.value() / 1000.0
+        self._start_task(lambda job: (folder, plan_batch(folder_sources(folder), out, method=method,
+                                                         trim=trim, pad_s=pad_s, progress=job.report)),
                          self._show_plan, self._loudness_failed, self.loud_status,
                          "Analysing recordings...", queue=queue)
 
@@ -511,7 +543,7 @@ class CalibrationWindow(QWidget):
             self.strip.set_metrics([])
             _fill(self.loud_table, [])
             self.loud_help.setHtml(loudness_help())
-            self.loud_status.setText("No .wav files in this folder.")
+            self.loud_status.setText("No sound files or videos in this folder.")
             return
         metrics = before_after(plan)
         self.strip.set_metrics(metrics, measured=False)
@@ -520,12 +552,16 @@ class CalibrationWindow(QWidget):
         gains = [plan.gain_applied_db(c) for c in plan.clips]
         loud = next(m for m in metrics if m.key == "loudness")
         unit = "LU" if loud.unit == "LUFS" else "dB"
+        trimmed = (f"up to {plan.max_trim_ms:.0f} ms of silence trimmed per clip" if plan.trim
+                   else "nothing trimmed")
         self.loud_status.setText(
-            f"{len(plan.clips)} clips · up to {plan.max_trim_ms:.0f} ms of silence trimmed per clip "
+            f"{len(plan.clips)} clips · {trimmed} "
             f"· gain {minus(f'{min(gains):+.1f}')} to {minus(f'{max(gains):+.1f}')} dB "
             f"· {in_sentence(loud.title)} spread "
             f"{fmt_value(loud.spread_before, unit)} → {fmt_value(loud.spread_after, unit)} {unit}"
-            + ("  (already calibrated: nothing here is worth changing)" if plan.is_minor() else "")
+            + (f" · {len(plan.problems)} can't be calibrated (see Note)" if plan.problems else "")
+            + ("  (already calibrated: nothing here is worth changing)"
+               if plan.is_minor() and not plan.problems else "")
         )
 
     def _fill_loudness_table(self, plan, metrics) -> None:
@@ -538,11 +574,16 @@ class CalibrationWindow(QWidget):
         rows = []
         for i, clip in enumerate(plan.clips):
             gain = plan.gain_applied_db(clip)
+            if clip.problem:
+                note = clip.problem
+            elif clip.will_limit:
+                note = f"PEAK-LIMITED, {clip.gain_db - gain:.1f} dB under the target"
+            else:
+                note = ""
             rows.append(
                 [clip.filename]
                 + [f"{fmt_value(m.before[i], m.unit)} → {fmt_value(m.after[i], m.unit)}" for m in metrics]
-                + [minus(f"{gain:+.1f}"),
-                   f"PEAK-LIMITED, {clip.gain_db - gain:.1f} dB under the target" if clip.will_limit else ""])
+                + [minus(f"{gain:+.1f}"), note])
         _fill(self.loud_table, rows)
 
     def _apply_loudness(self) -> None:
@@ -550,19 +591,30 @@ class CalibrationWindow(QWidget):
             self.loud_status.setText("Press Preview first to see what would change.")
             return
         if self._plan_for != self.folder.text():
-            self.loud_status.setText("The folder or method changed since the preview: press Preview again.")
+            self.loud_status.setText("The folder or settings changed since the preview: press Preview again.")
             return
         plan = self._plan
+        if plan.problems:
+            self.loud_status.setText(f"Nothing written: {plan.problems[0]}")
+            return
 
         def work(job):
             n = len(plan.clips)                            # writing, then measuring: one bar
-            written = apply_plan(plan, progress=lambda done, total: job.report(done, 2 * total))
+            written = apply_plan(plan, progress=lambda done, total: job.report(done, 2 * total),
+                                 should_stop=lambda: job.cancelled)
             measured = measure_written(written, plan.method,
                                        progress=lambda done, total: job.report(n + done, 2 * n))
             return written, measured
 
-        self._start_task(work, self._show_written, self._loudness_failed,
-                         self.loud_status, f"Writing calibrated files to {plan.out_dir}...")
+        if self._start_task(work, self._show_written, self._loudness_failed,
+                            self.loud_status, f"Writing calibrated files to {plan.out_dir}..."):
+            self.cancel_apply.show()
+
+    def _cancel_apply(self) -> None:
+        """Stop Apply after the clip it is writing (the folder is then incomplete)."""
+        if self._busy is not None:
+            self._busy.cancel()
+            self.loud_status.setText("Stopping after the current clip...")
 
     def _show_written(self, result) -> None:
         written, measured = result
@@ -573,8 +625,11 @@ class CalibrationWindow(QWidget):
         self._written_dir = plan.out_dir
         loud = next(m for m in metrics if m.key == "loudness")
         unit = "LU" if loud.unit == "LUFS" else "dB"
+        self.cancel_apply.hide()
+        videos = (f" and copied {plan.n_videos} video{'s' if plan.n_videos != 1 else ''}"
+                  if plan.n_videos else "")
         self.loud_status.setText(
-            f"Wrote {len(written)} files to {plan.out_dir} · measured again: "
+            f"Wrote {len(written)} files{videos} to {plan.out_dir} · measured again: "
             f"{in_sentence(loud.title)} spread {fmt_value(loud.spread_after, unit)} {unit}. "
             "Point the setup window's Audio folder at it to use it.")
         self.use_calibrated.show()
@@ -585,8 +640,12 @@ class CalibrationWindow(QWidget):
             self._on_folder_changed()
 
     def _loudness_failed(self, message: str) -> None:
-        # e.g. output folder == input folder, or the folder can't be read
-        self.loud_status.setText(f"Nothing written: {message}")
+        # e.g. output folder == input folder, the folder can't be read, Apply stopped
+        self.cancel_apply.hide()
+        if message.startswith(("Nothing written", "Stopped after")):
+            self.loud_status.setText(message)
+        else:
+            self.loud_status.setText(f"Nothing written: {message}")
 
     # -- SPL tone ---------------------------------------------------------
 
@@ -637,7 +696,7 @@ class CalibrationWindow(QWidget):
     def _measure_tone(self, queue: bool = False, then_play: bool = False) -> None:
         folder = self.folder.text()
         done = self._measured_then_play if then_play else self._show_tone_level
-        self._start_task(lambda job: (folder, average_rms(wav_files(folder))), done,
+        self._start_task(lambda job: (folder, average_rms([s.sound for s in folder_sources(folder)])), done,
                          self._tone_failed, self.tone_status, "Measuring the recordings' level...",
                          queue=queue)
 
@@ -720,8 +779,7 @@ class CalibrationWindow(QWidget):
     def _count_files(self) -> None:
         folder = self.folder.text()
         try:
-            n = len(wav_files(folder))
-            self.folder_info.setText(f"{n} .wav file{'s' if n != 1 else ''}")
+            self.folder_info.setText(clip_count(scan_folder(folder)))
         except OSError:
             self.folder_info.setText("folder not found")
         self.apply_btn.setText(f"Apply → {os.path.basename(_calibrated_dir(folder))}")
