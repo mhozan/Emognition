@@ -56,6 +56,33 @@ def test_audio_dir_has_ten_reference_clips():
     assert len(wavs) == 10
 
 
+def test_the_audiovisual_samples_are_ten_ready_pairs_with_their_credit():
+    """Ten RAVDESS recordings (2 actors x 5 emotions), each a video and its sound, in step."""
+    import json
+
+    from emognition.audio.preprocess import folder_sources
+    from emognition.core import Sex
+    from emognition.core.databases import read_dataset_description, source_line
+    from emognition.naming import scan_stimuli
+    from emognition.ui.assets import audiovisual_dir, resolve_stimulus_dir
+    from emognition.config import BUNDLED_AUDIOVISUAL
+
+    folder = audiovisual_dir()
+    assert resolve_stimulus_dir(BUNDLED_AUDIOVISUAL) == folder
+    stimuli = scan_stimuli(folder)
+    assert len(stimuli) == 10 and all(s.has_video and s.filename.endswith(".wav") for s in stimuli)
+    assert sorted((s.emotion, s.sex) for s in stimuli) == sorted(
+        (e, sex) for e in Emotion for sex in (Sex.MALE, Sex.FEMALE))
+    assert all(not s.problem and not s.sound_in_video for s in folder_sources(folder))
+    readme = open(os.path.join(folder, "README.md"), encoding="utf-8").read()
+    for credit in ("Livingstone", "Russo", "10.5281/zenodo.1188976", "CC BY-NC-SA 4.0",
+                   "re-encoded", "byte-for-byte"):
+        assert credit in readme
+    description = read_dataset_description(folder)
+    assert description["License"] == "CC-BY-NC-SA-4.0" and "RAVDESS" in source_line(description)
+    assert json.loads(open(os.path.join(folder, "dataset_description.json"), encoding="utf-8").read())
+
+
 def test_bundled_backgrounds_are_present():
     import re
 

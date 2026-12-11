@@ -706,6 +706,13 @@ open under the same license.
 For commercial / proprietary licensing inquiries regarding the original author's
 own contributions, contact the author directly.
 
+**Bundled third-party material keeps its own licence**
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)): the ten audiovisual sample
+clips in `assets/audiovisual/` are from
+[RAVDESS](https://zenodo.org/records/1188976) (Livingstone & Russo, 2018) under
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) —
+non-commercial use only.
+
 ---
 
 ## Acknowledgements
@@ -717,6 +724,11 @@ Emognition 3 builds on the shoulders of:
 - **pyloudnorm** — ITU-R BS.1770 loudness normalization
 - **openpyxl**, **fpdf2**, **matplotlib** — report generation
 - **soundfile / libsndfile** — audio I/O
+- **RAVDESS** (Steven R. Livingstone and Frank A. Russo) — the bundled
+  audiovisual samples are ten of its recordings. Livingstone SR, Russo FA
+  (2018), *PLoS ONE* 13(5): e0196391,
+  [doi:10.1371/journal.pone.0196391](https://doi.org/10.1371/journal.pone.0196391);
+  the whole database: [zenodo.org/records/1188976](https://zenodo.org/records/1188976)
 - The original **Emognition 2** design and MATLAB implementation (Auditory
   Prostheses & Perception Lab, Boys Town National Research Hospital, 2014–2020)
 - **Dr. Monita Chatterjee** and the

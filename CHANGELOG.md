@@ -4,6 +4,14 @@ Notable changes to Emognition, the PsychoPy port. Downloads for each version are
 on the [Releases page](https://github.com/mhozan/Emognition/releases); the
 release notes there repeat the version's section below.
 
+## Unreleased
+
+### Audiovisual stimuli
+- **Bundled samples:** ten audiovisual clips from
+  [RAVDESS](https://zenodo.org/records/1188976) (two actors, the five emotions;
+  Livingstone & Russo, 2018; CC BY-NC-SA 4.0, non-commercial use), each a video
+  and its lossless sound file. *Setup → Samples* picks them.
+
 ## 3.0.0-alpha.2 — 2026-10-27
 
 ### Downloads

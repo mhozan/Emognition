@@ -1,0 +1,26 @@
+{
+  "Name": "RAVDESS samples for Emognition",
+  "License": "CC-BY-NC-SA-4.0",
+  "Authors": [
+    "Steven R. Livingstone",
+    "Frank A. Russo"
+  ],
+  "HowToAcknowledge": "Livingstone SR, Russo FA (2018). The Ryerson Audio-Visual Database of Emotional Speech and Song (RAVDESS): A dynamic, multimodal set of facial and vocal expressions in North American English. PLoS ONE 13(5): e0196391. https://doi.org/10.1371/journal.pone.0196391",
+  "ReferencesAndLinks": [
+    "https://zenodo.org/records/1188976",
+    "https://doi.org/10.5281/zenodo.1188976"
+  ],
+  "SourceDatasets": [
+    {
+      "URL": "https://zenodo.org/records/1188976",
+      "DOI": "doi:10.5281/zenodo.1188976"
+    }
+  ],
+  "GeneratedBy": [
+    {
+      "Name": "Emognition",
+      "Version": "3.0.0-alpha.2",
+      "Description": "Ten RAVDESS recordings, renamed: videos re-encoded (H.264, every frame and frame time kept, own sound copied), .wav files copied unchanged. See README.md."
+    }
+  ]
+}
