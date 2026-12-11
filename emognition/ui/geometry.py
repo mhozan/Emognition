@@ -75,3 +75,30 @@ def fit_within(size: tuple[float, float], box: tuple[float, float]) -> tuple[int
         raise ValueError(f"size must be positive, got {size}")
     scale = min(1.0, box[0] / w, box[1] / h)
     return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+# Where a trial's video goes, in 'height' units: the free area left of the emotion
+# faces, between the stars/LED above and the replay button below. It is where the
+# prompt usually stands; the prompt makes way while a clip plays.
+VIDEO_BOX_CENTRE = (-0.19, 0.03)
+VIDEO_BOX_SIZE = (0.86, 0.66)
+
+
+def video_place(aspect: float, pixels_per_unit: float, source: tuple[int, int],
+                *, centre: tuple[float, float] = VIDEO_BOX_CENTRE,
+                box: tuple[float, float] = VIDEO_BOX_SIZE) -> tuple[tuple[float, float], tuple[int, int]]:
+    """Where a video of *aspect* (width/height) is shown, and at how many pixels.
+
+    Returns ``(size in units, size in pixels)``: as large as the box allows,
+    keeping the aspect; the pixel size is even and never larger than the
+    *source* (a small clip is decoded at its own size and scaled up by the GPU).
+    """
+    width, height = box
+    if width / height > aspect:
+        width = height * aspect
+    else:
+        height = width / aspect
+    px_w, px_h = width * pixels_per_unit, height * pixels_per_unit
+    if px_w > source[0] or px_h > source[1]:
+        px_w, px_h = fit_within((px_w, px_h), source)
+    return (width, height), (max(2, int(px_w) // 2 * 2), max(2, int(px_h) // 2 * 2))

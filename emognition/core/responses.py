@@ -53,6 +53,13 @@ class Response:
             out until the right one is chosen); empty when the first answer
             stood. Only the first -- :attr:`responded` -- is scored and timed;
             the rest show how the participant homed in on the right face.
+        modality: How the stimulus was presented: ``audio`` (sound only, as
+            always), ``av`` (sound and picture) or ``video`` (picture only).
+            With a picture, "onset" is the first frame's sound onset: both
+            start on the same screen refresh.
+        video_late_start_ms: For a trial with a picture, how late its first
+            frame reached the screen against the time it was scheduled for
+            (one refresh, ~17 ms, means a missed refresh). ``None`` otherwise.
     """
 
     stimulus: Stimulus
@@ -64,6 +71,8 @@ class Response:
     n_pauses: int = 0
     choices: tuple[Emotion, ...] = ()
     rt_speech_offset: float | None = None
+    modality: str = "audio"
+    video_late_start_ms: float | None = None
 
     @property
     def n_attempts(self) -> int:

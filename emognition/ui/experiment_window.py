@@ -90,10 +90,12 @@ harden_psychopy()
 import numpy as np  # noqa: E402
 import psychtoolbox as ptb  # noqa: E402  (low-level clock: ptb.GetSecs)
 from psychopy import core, event, sound, visual  # noqa: E402
+from psychopy import logging as psychopy_logging  # noqa: E402
 
 from ..core import EMOTIONS_IN_ORDER, Emotion, Response, SessionMode, Stimulus, reaction_time  # noqa: E402
 from ..audio.source import read_audio  # noqa: E402
 from ..core.backgrounds import BackgroundPlan  # noqa: E402
+from ..core.playback import Modality, Playback  # noqa: E402
 from ..core.pacing import BREAK, NEXT, STAR, between_trials, star_slots, stars_earned  # noqa: E402
 from ..core.timing import ReactionTime  # noqa: E402
 from .assets import Caption, emoticon_path, replay_button_path  # noqa: E402
@@ -129,6 +131,12 @@ _PROMPT_POS = (-0.15, 0.05)
 _PROMPT_HEIGHT = 0.05
 _PROMPT_WRAP = 0.7
 _RESPONSE_PROMPT = "Listen, then choose the emotion you heard."
+# With a picture, the prompts speak of watching too.
+_RESPONSE_PROMPTS = {
+    Modality.AUDIO: _RESPONSE_PROMPT,
+    Modality.AV: "Watch and listen, then choose the emotion.",
+    Modality.VIDEO: "Watch, then choose the emotion you saw.",
+}
 # Practice, retry until correct: after a wrong pick, then while answering again.
 _WRONG_PROMPT = "Not quite!"
 _RETRY_PROMPT = "Try again!"
@@ -168,6 +176,19 @@ _LISTEN_PROMPTS = {
     SessionMode.PASSIVE_TRAINING: "Listen carefully.",
     SessionMode.ACTIVE_TRAINING: "Listen, then choose.",
 }
+_WATCH_PROMPTS = {
+    Modality.AV: {SessionMode.TEST: "Watch and listen...",
+                  SessionMode.PASSIVE_TRAINING: "Watch and listen carefully.",
+                  SessionMode.ACTIVE_TRAINING: "Watch and listen, then choose."},
+    Modality.VIDEO: {SessionMode.TEST: "Watch...",
+                     SessionMode.PASSIVE_TRAINING: "Watch carefully.",
+                     SessionMode.ACTIVE_TRAINING: "Watch, then choose."},
+}
+# A video trial: plain refreshes before the onset is scheduled (fresh flip times
+# to schedule on), and at most this much memory for one decoded clip (a longer
+# clip is decoded smaller; two are held while the next one is prepared).
+_PREROLL_FLIPS = 3
+_VIDEO_BUDGET_BYTES = 192 * 2**20
 _STAR_MESSAGE = "You earned a star!"
 _ALL_DONE_MESSAGE = "All done! Thank you!"
 _STAR_SECONDS = 1.2
@@ -413,6 +434,8 @@ class TestExperiment:
         next_button: bool = False,
         stars_every: int = 0,
         break_every: int = 0,
+        modality: Modality | str = Modality.AUDIO,
+        av_offset: float = 0.0,
     ) -> None:
         self.win = win
         self.mouse = event.Mouse(win=win, visible=True)
@@ -442,6 +465,17 @@ class TestExperiment:
         self._envelope: np.ndarray = np.zeros(0)   # current clip's 0..1 RMS envelope
         self._envelopes: dict[str, np.ndarray] = {}  # per clip, computed in prepare()
         self._sound: sound.Sound | None = None     # one reusable audio stream
+        # Audiovisual stimuli: what each trial plays (None = sound only, as always),
+        # the decoded clip on screen, where it is drawn, and the clip being prepared.
+        self.modality = Modality(modality)
+        self.av_offset = float(av_offset)          # the sound's start after the first frame, s
+        self._playbacks: list[Playback] | None = None
+        self._playback: Playback | None = None
+        self._run_index = 0                        # the current trial, counted within run()
+        self._clip = None                          # its DecodedClip, if it has a picture
+        self._surface: "VideoSurface | None" = None
+        self._loader = None                        # a video.ClipLoader, when there are videos
+        self._video_summaries: list[dict] = []     # one per video playback (timing QA)
         self._prepared = False
         self._progress_frac = 0.0
         self._progress_width: float | None = None   # last width assigned to the fill
@@ -455,8 +489,11 @@ class TestExperiment:
         # Background: None keeps the plain window colour (what scripts expect).
         self.background = BackgroundLayer(win, background or BackgroundPlan(sources=()))
 
-        # Mode-specific "listen" prompt (shown during playback, before response).
-        self._listen_prompt = _LISTEN_PROMPTS[mode]
+        # Mode-specific "listen" prompt (shown during playback, before response);
+        # with a picture, a "watch" prompt -- seen just before the clip appears.
+        self._listen_prompt = (_LISTEN_PROMPTS[mode] if self.modality is Modality.AUDIO
+                               else _WATCH_PROMPTS[self.modality][mode])
+        self._response_prompt = _RESPONSE_PROMPTS[self.modality]
 
         # Show only the emotions being tested, in canonical order, laid out as a
         # vertically-centred column on the right and renumbered 1..N. (Happy-vs-Sad
@@ -477,7 +514,8 @@ class TestExperiment:
         # each with a backing panel sized to its text for picture backgrounds.
         self._prompts: dict[str, visual.TextStim] = {}
         self._prompt_panels: dict[str, visual.ShapeStim] = {}
-        for text in (*_LISTEN_PROMPTS.values(), _RESPONSE_PROMPT, "Correct!", _WRONG_PROMPT, _RETRY_PROMPT,
+        for text in (*_LISTEN_PROMPTS.values(), self._listen_prompt, self._response_prompt,
+                     "Correct!", _WRONG_PROMPT, _RETRY_PROMPT,
                      _STAR_MESSAGE, _ALL_DONE_MESSAGE,
                      *(f"This was: {e.label}" for e in active),
                      *(f"Correct answer: {e.label}" for e in active)):
@@ -547,23 +585,35 @@ class TestExperiment:
 
     # -- public API -------------------------------------------------------
 
-    def prepare(self, trials: list[Stimulus]) -> None:
+    def prepare(self, trials: list[Stimulus], playback: "list[Playback] | None" = None) -> None:
         """Get everything ready before the participant is asked to Begin.
 
         Opens the single reusable audio stream (a second ``sound.Sound`` would
         open a second exclusive ALSA stream and fail), computes the LED envelopes,
         starts decoding the next background picture, and warms up the GPU. Safe to
         call more than once; :meth:`run` calls it if you didn't.
+
+        *playback*, one per trial, says what each trial plays when the stimuli
+        have pictures (see :class:`~emognition.core.playback.Playback`); without
+        it every trial plays its stimulus's sound file, as Emognition always did.
+        A session with no sound at all (picture only) never opens the audio
+        device.
         """
         if self._prepared:
             return
         if not trials:
             raise ValueError("cannot prepare a session with no trials")
-        if self._sound is None:
-            self._sound = sound.Sound(trials[0].path, stereo=True)
+        if playback is not None and len(playback) != len(trials):
+            raise ValueError("one playback per trial, please")
+        self._playbacks = list(playback) if playback is not None else None
+        sounds = [t.path for t in trials] if playback is None else [p.sound for p in playback if p.sound]
+        if self._sound is None and sounds:
+            self._sound = sound.Sound(sounds[0], stereo=True)
         if self.amp_visualizer:
-            for path in dict.fromkeys(t.path for t in trials):
+            for path in dict.fromkeys(sounds):
                 self._envelopes[path] = self._compute_envelope(path)
+        if playback is not None and any(p.video for p in playback):
+            self._prepare_video(playback)
         total = self.first_trial - 1 + len(trials)
         self.background.prepare(total, self.first_trial)
         self._stars_earned = stars_earned(self.first_trial - 1, self.stars_every)
@@ -591,6 +641,7 @@ class TestExperiment:
         trials: list[Stimulus],
         *,
         on_trial: "callable | None" = None,
+        playback: "list[Playback] | None" = None,
     ) -> list[Response]:
         """Present every trial in order; return one Response per responding trial.
 
@@ -607,7 +658,7 @@ class TestExperiment:
             ExperimentAborted: if the session is quit (Escape, then Y); the
                 responses collected so far are on the exception's ``.partial``.
         """
-        self.prepare(trials)
+        self.prepare(trials, playback)
         self.win.frameIntervals = []
         self.win.nDroppedFrames = 0
 
@@ -617,6 +668,7 @@ class TestExperiment:
             for i, stim in enumerate(trials, start=self.first_trial):
                 # Trial boundary: the only moment the background may change (one
                 # texture upload; the clip isn't scheduled yet, nothing is timed).
+                self._run_index = i - self.first_trial
                 self.background.select(i)
                 result = self._present_trial(stim, i, total)
                 if result is not None:       # familiarization produces no response
@@ -661,11 +713,17 @@ class TestExperiment:
                 summary["audio_predicted_latency_ms"] = round(float(latency) * 1000, 2)
         except Exception:  # noqa: BLE001 -- QA info only, never fatal
             pass
+        if self._video_summaries:
+            from ..video.timing import session_summary
+
+            summary["video"] = session_summary(self._video_summaries, self.av_offset)
         return summary
 
     def close(self) -> None:
-        """Release helper resources (the background prefetch thread)."""
+        """Release helper resources (the background prefetch thread, a decoding video)."""
         self.background.close()
+        if self._loader is not None:
+            self._loader.close()
 
     # -- internals --------------------------------------------------------
 
@@ -887,6 +945,8 @@ class TestExperiment:
                 stim.draw()
         if self._star_strip is not None:
             self._star_strip.draw()
+        if self._surface is not None:
+            self._surface.draw()
         gl.glFinish()
         self.win.clearBuffer()
 
@@ -927,21 +987,20 @@ class TestExperiment:
         ``self.feedback_duration`` seconds so the participant learns the mapping.
         Returns ``None`` (caller skips it when building the response list).
         """
-        assert self._sound is not None
-        self._load_clip(stim.path)
-        duration = self._sound.getDuration()
+        duration = self._load_trial(stim)
         self._progress_frac = index / total
 
         self._draw_scene(enabled=False)
         self.win.flip()
         while True:
             try:
-                self._play_and_wait_offset(duration)
+                self._play(duration)
                 break
             except _Interrupted:
                 continue                         # paused mid-clip: play it again
         self._show_feedback(stim.emotion, chosen=None)
-        self._sound.stop()
+        if self._sound is not None:
+            self._sound.stop()
         self._record_frames(False)               # loading the next trial isn't a dropped frame
         return None
 
@@ -955,9 +1014,7 @@ class TestExperiment:
         With ``retry_until_correct``, a wrong answer is followed by more tries
         (see :meth:`_retry_until_correct`) before the green "Correct!".
         """
-        assert self._sound is not None
-        self._load_clip(stim.path)
-        duration = self._sound.getDuration()
+        duration = self._load_trial(stim)
         self._progress_frac = index / total
 
         self._draw_scene(enabled=False)
@@ -966,7 +1023,7 @@ class TestExperiment:
         n_replays = n_pauses = 0
         while True:
             try:
-                self._play_and_wait_offset(duration)   # (re)zeros the clock at onset
+                self._play(duration)                   # (re)zeros the clock at onset
                 outcome = self._await_response(can_replay=self._can_replay(n_replays))
             except _Interrupted:
                 n_pauses += 1                    # the RT would span the pause: replay
@@ -992,7 +1049,8 @@ class TestExperiment:
             else:
                 self._show_feedback(stim.emotion, chosen=press.emotion)
 
-        self._sound.stop()
+        if self._sound is not None:
+            self._sound.stop()
         self._record_frames(False)               # loading the next trial isn't a dropped frame
         return Response(
             stimulus=stim,
@@ -1003,6 +1061,9 @@ class TestExperiment:
             background=self.background.label,
             n_pauses=n_pauses,
             choices=choices,
+            modality=self.modality.value,
+            video_late_start_ms=(self._video_summaries[-1]["late_start_ms"]
+                                 if self._clip is not None and self._video_summaries else None),
         )
 
     def _retry_until_correct(
@@ -1032,7 +1093,7 @@ class TestExperiment:
                 if outcome is _REPLAY:
                     replays_used += 1
                     try:
-                        self._play_and_wait_offset(duration)
+                        self._play(duration)
                     except _Interrupted:
                         pass
                     continue
@@ -1061,6 +1122,153 @@ class TestExperiment:
         self._hold(self.feedback_duration, lambda: self._draw_scene(
             enabled=False, feedback_correct=correct, feedback_chosen=chosen,
             prompt_override=prompt))
+
+    # -- audiovisual trials ------------------------------------------------------------
+
+    def _prepare_video(self, playback: "list[Playback]") -> None:
+        """Before the session: ffmpeg found, the surface proven, the first clip decoding."""
+        from ..video import ClipLoader, ffmpeg_exe
+
+        ffmpeg_exe()                                    # no ffmpeg: say so now, not at trial 1
+        self._loader = ClipLoader()
+        first = next(p for p in playback if p.video)
+        request, size = self._clip_request(first)
+        self._ensure_surface(request.size, size)
+        if not self._surface.self_test():
+            raise RuntimeError("This computer's graphics driver doesn't show video frames the way "
+                               "Emognition draws them; video stimuli can't be shown here.")
+        if playback[0].video:
+            self._loader.prefetch(request)
+
+    def _clip_request(self, playback: Playback):
+        """What to decode for *playback* (the stretch, at its size on screen) and that size in units."""
+        from ..video import ClipRequest, budget_size, probe
+        from .geometry import video_place
+
+        info = probe(playback.video)
+        source_h = info.width if info.rotation in (90, 270) else info.height
+        source = (max(2, round(source_h * info.display_aspect)), source_h)
+        size, pixels = video_place(info.display_aspect, _pixels_per_unit(self.win)[1], source)
+        n_frames = int(playback.duration_s * max(info.fps, 1.0)) + 2
+        pixels = budget_size(pixels, n_frames, _VIDEO_BUDGET_BYTES)
+        return ClipRequest(playback.video, playback.video_start_s, playback.duration_s, pixels), size
+
+    def _ensure_surface(self, pixels: tuple[int, int], size: tuple[float, float]) -> None:
+        """A surface of exactly *pixels*, *size* units wide and tall (made anew only when it changes)."""
+        from .geometry import VIDEO_BOX_CENTRE
+        from .video_player import VideoSurface
+
+        if self._surface is None or self._surface.pixels != pixels:
+            self._surface = VideoSurface(self.win, VIDEO_BOX_CENTRE, size, pixels)
+
+    def _load_trial(self, stim: Stimulus) -> float:
+        """Get the trial's sound (and picture) ready; return how long the stimulus lasts."""
+        if self._playbacks is None:                        # sound only, as always
+            self._load_clip(stim.path)
+            return self._sound.getDuration()
+        playback = self._playback = self._playbacks[self._run_index]
+        if playback.sound:
+            self._load_clip(playback.sound)
+        else:
+            self._envelope = np.zeros(0)
+        self._clip = None
+        if playback.video:
+            request, size = self._clip_request(playback)
+            self._clip = self._loader.take(request)       # prefetched while the last trial was answered
+            self._ensure_surface(request.size, size)
+            self._surface.forget()
+        return playback.duration_s
+
+    def _play(self, duration: float) -> None:
+        """Play the trial's stimulus: sound only as always, or with its picture."""
+        if self._clip is None:
+            self._play_and_wait_offset(duration)
+            return
+        self._loader.wait()                                # never decode while a clip plays
+        self._play_video_and_wait_offset(duration)
+        self._prefetch_next()
+
+    def _prefetch_next(self) -> None:
+        """Start decoding the next trial's clip, while this one is answered."""
+        following = self._run_index + 1
+        if self._playbacks is not None and following < len(self._playbacks) and self._playbacks[following].video:
+            self._loader.prefetch(self._clip_request(self._playbacks[following])[0])
+
+    def _flip(self) -> float:
+        """Flip; return when it happened, on PsychToolbox's clock (the one sound is scheduled on)."""
+        return float(self.win.flip()) + psychopy_logging.defaultClock.getLastResetTime()
+
+    def _refresh_period(self) -> float | None:
+        """The display's refresh period from its recent flips; PsychoPy's own measure if not steady."""
+        from ..video.timing import steady_period
+
+        period = steady_period(list(self.win._frameTimes))
+        if period is None and getattr(self.win, "_monitorFrameRate", None):
+            period = float(self.win.monitorFramePeriod)    # measured when the window opened
+        return period
+
+    def _play_video_and_wait_offset(self, duration: float) -> None:
+        """Show the trial's clip in step with its sound; hold (greyed) until the stimulus ends.
+
+        The first frame appears on a screen refresh, and the sound is scheduled
+        with PsychToolbox for that same instant (moved by ``av_offset``, for a
+        display measured to show pictures late); the reaction-time clock reads 0
+        when the sound starts. Each refresh then shows the frame showing at its
+        middle. Early key presses are discarded; P or Escape interrupts, as for
+        sound only. The video is never decoded here: the whole clip is in memory.
+        """
+        from ..video.timing import PlaybackLog, frame_for_refresh, next_flip, onset_flip, start_clock_at, summarize
+
+        clip, surface = self._clip, self._surface
+        with_sound = self._sound is not None and bool(self._playback.sound)
+        if with_sound:
+            try:
+                self._sound.volume = self.volume     # experimenter-set playback level
+            except Exception:
+                pass
+        event.clearEvents("keyboard")
+        self._record_frames(False)                # the run-up below is a deliberate pause
+        surface.forget()
+        surface.show(clip, 0)                     # frame 0 is on the GPU before anything is timed
+        for _ in range(_PREROLL_FLIPS):
+            self._draw_scene(enabled=False)
+            last = self._flip()
+        period = self._refresh_period()
+        onset = onset_flip(last, period, ptb.GetSecs() + _ONSET_LEAD_SECONDS + max(0.0, -self.av_offset))
+        zero = onset + self.av_offset             # the sound's first sample: t = 0 for every RT
+        if with_sound:
+            self._sound.play(when=zero)           # sample-accurate scheduled start
+        start_clock_at(self.clock, zero)
+        self.mouse.clickReset()
+        self._record_frames(True)
+
+        log = PlaybackLog(onset=onset, period=period)
+        half = period / 2 if period else 0.0
+        while self.clock.getTime() < duration:
+            if self._close_requested:
+                raise ExperimentAborted()
+            pressed = event.getKeys()             # drains presses: early answers don't count
+            if _QUIT_KEY in pressed or _PAUSE_KEY in pressed:
+                self._interrupt("quit" if _QUIT_KEY in pressed else "pause")
+                raise _Interrupted()
+            due = next_flip(last, period, ptb.GetSecs())
+            t = due - onset
+            if t + half < 0:                      # before the first frame: the waiting screen
+                self._draw_scene(enabled=False)
+                frame = -1
+            else:
+                frame = frame_for_refresh(clip.times, t, period)
+                self._draw_scene(enabled=False, show_prompt=False,
+                                 amplitude=self._amplitude_at(t - self.av_offset))
+                surface.show(clip, frame)
+                surface.draw()
+            last = self._flip()
+            if frame >= 0:
+                log.note(due, last, frame)
+        event.clearEvents()
+        summary = summarize(log, clip.times, duration)
+        summary["free_running"] = period is None
+        self._video_summaries.append(summary)
 
     def _load_clip(self, path: str) -> None:
         """Point the reusable stream at *path* and pick up its LED envelope."""
@@ -1230,7 +1438,7 @@ class TestExperiment:
         if prompt_override is not None:
             text = prompt_override
         elif enabled:
-            text = _RESPONSE_PROMPT
+            text = self._response_prompt
         else:
             text = self._listen_prompt
 

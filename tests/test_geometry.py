@@ -57,3 +57,13 @@ def test_star_points_up_alternates_radii_and_runs_counter_clockwise():
     assert radii[0::2] == pytest.approx([1.0] * 5) and radii[1::2] == pytest.approx([0.4] * 5)
     area2 = sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(verts, verts[1:] + verts[:1]))
     assert area2 > 0
+
+
+def test_a_video_fills_its_box_but_is_never_decoded_larger_than_it_is():
+    from emognition.ui.geometry import VIDEO_BOX_SIZE, video_place
+
+    size, pixels = video_place(16 / 9, 1080, (1280, 720))
+    assert size == pytest.approx((0.86, 0.86 * 9 / 16)) and pixels == (928, 522)
+    assert video_place(16 / 9, 2160, (1280, 720))[1] == (1280, 720)          # a 4K screen: the source's own size
+    tall, _ = video_place(9 / 16, 1080, (720, 1280))
+    assert tall[1] == pytest.approx(VIDEO_BOX_SIZE[1]) and tall[0] < VIDEO_BOX_SIZE[0]

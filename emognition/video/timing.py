@@ -128,3 +128,28 @@ def summarize(log: PlaybackLog, times: Sequence[float], duration: float) -> dict
         "skipped_frames": len(ideal - shown),
         "frames_shown": len(shown),
     }
+
+
+def session_summary(summaries: Sequence[dict], av_offset: float) -> dict:
+    """A session's picture timing, from each playback's :func:`summarize` (for the reports)."""
+    late = [s["late_start_ms"] for s in summaries if s["late_start_ms"] is not None]
+    return {
+        "playbacks": len(summaries),
+        "late_start_ms_mean": round(sum(late) / len(late), 3) if late else None,
+        "late_start_ms_max": round(max(late), 3) if late else None,
+        "late_refreshes": sum(s["late_refreshes"] for s in summaries),
+        "skipped_frames": sum(s["skipped_frames"] for s in summaries),
+        "free_running_playbacks": sum(1 for s in summaries if s.get("free_running")),
+        "av_offset_ms": round(av_offset * 1000.0, 3),
+    }
+
+
+def start_clock_at(clock, at: float) -> None:
+    """Make a PsychoPy *clock* read 0 at *at* (PsychToolbox time) -- from one reading of the clock.
+
+    ``reset(at - now)`` would read the clock twice (in reset, and to get "now");
+    a thread switch between the two would put zero late. Reset, then move the
+    zero by exactly the difference instead (``addTime`` moves the clock's base).
+    """
+    clock.reset()
+    clock.addTime(clock.getLastResetTime() - at)

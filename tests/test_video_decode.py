@@ -238,3 +238,25 @@ def test_a_failed_decode_reaches_take_and_cancel_stops_ffmpeg(clip, tmp_path):
     loader.prefetch(ClipRequest(clip, 0.0, 0.8, (64, 36)))
     loader.cancel()
     assert not loader.busy and live_processes() == 0
+
+
+def test_the_rt_clock_is_zeroed_at_the_scheduled_onset_from_one_reading():
+    from emognition.video.timing import start_clock_at
+
+    clock_module = pytest.importorskip("psychopy.clock")
+    clock = clock_module.Clock()
+    now = clock_module.getTime()
+    start_clock_at(clock, now + 0.5)
+    assert clock.getTime() == pytest.approx(-0.5, abs=0.01)          # half a second before onset
+    assert clock.getLastResetTime() == pytest.approx(now + 0.5, abs=1e-9)
+
+
+def test_the_session_summary_adds_up_the_playbacks():
+    from emognition.video.timing import session_summary
+
+    summaries = [{"late_start_ms": 0.4, "late_refreshes": 0, "skipped_frames": 0, "frames_shown": 116},
+                 {"late_start_ms": 16.9, "late_refreshes": 1, "skipped_frames": 1, "frames_shown": 115,
+                  "free_running": True}]
+    assert session_summary(summaries, 0.012) == {
+        "playbacks": 2, "late_start_ms_mean": 8.65, "late_start_ms_max": 16.9, "late_refreshes": 1,
+        "skipped_frames": 1, "free_running_playbacks": 1, "av_offset_ms": 12.0}
