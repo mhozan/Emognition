@@ -7,10 +7,64 @@ release notes there repeat the version's section below.
 ## Unreleased
 
 ### Audiovisual stimuli
+- **A talking face with its voice.** A stimulus can be a video, with its sound
+  in a `.wav` of the same name or in the video itself. The setup window's
+  **Present** shows a folder with videos as sound and picture (the default),
+  sound only, or picture only (`--modality`); stimuli that can't be shown that
+  way are left out and counted.
+- **In sync, and checked.** The sound is scheduled for the screen refresh that
+  shows the first frame, and the RT clock starts there; each refresh shows the
+  frame due at its middle. Every trial records how late its first frame came;
+  the reports sum up late refreshes and skipped frames. `--av-offset-ms` makes
+  up for a display's measured lag.
+- **One rule places the sound** in its video, for sessions and calibration
+  alike: a sound file starts with the first frame unless `calibration.json`
+  says otherwise, and a pair whose lengths disagree is refused, by name, before
+  the session starts.
 - **Bundled samples:** ten audiovisual clips from
   [RAVDESS](https://zenodo.org/records/1188976) (two actors, the five emotions;
   Livingstone & Russo, 2018; CC BY-NC-SA 4.0, non-commercial use), each a video
   and its lossless sound file. *Setup → Samples* picks them.
+
+### Stimuli
+- **Import database…** (Calibration → Stimuli, or `scripts/import_database.py`)
+  copies a downloaded RAVDESS or CREMA-D — straight from its zip files — into
+  Emognition's names, with each file's original name, the licence and the
+  citation beside the copies. The download is never changed.
+- A guide to published databases (RAVDESS, CREMA-D, JAVMEPS, SAVEE, eNTERFACE'05,
+  MEAD, GEMEP, IEMOCAP, MSP-IMPROV), with their access terms as checked, in the
+  Calibration window's help and in `docs/stimulus-databases.md`.
+- BIDS-style names take `sentence-` and `voice-`; `emotion-fearful` is scared;
+  a name with another emotion is listed as "not one of the five emotions".
+- Renaming to BIDS style renames a video and its sound file together, after a
+  confirmation. Hidden files (macOS `._` companions) are skipped everywhere.
+
+### Calibration
+- A video is calibrated through its sound and copied unchanged; trimming cuts
+  sound and picture together (`calibration.json` records where the sound
+  starts). **Trim silence** can be switched off and its padding set;
+  **Cancel** stops an Apply.
+- **Clip check** lists every stimulus's sound, with a Video column, flags for a
+  pair out of step or a silent video track, the selected clip's frames on the
+  waveform's time axis, and how the video's own sound lines up.
+
+### Data and reports
+- Report rows **Presentation**, **Stimulus folder** (was Audio folder) and
+  **Stimulus source** (from the folder's `dataset_description.json`); the
+  per-trial CSV ends with `video_file`, `modality`, `video_late_start_ms`.
+- The autosave log (version 2) keeps each trial's video; an older log resumes
+  as sound only.
+- `--stimulus-dir` (`--audio-dir` still works).
+
+### Fixes
+- A missing or empty stimulus folder is a plain message, not a traceback.
+- The Clip check's Play button showed the SPL tone's tooltip.
+
+### Downloads
+- The bundles include ffmpeg (from imageio-ffmpeg; GPL) and the samples: about
+  37 MB more per download (on Linux: 29 MB of ffmpeg, 7 MB of samples).
+  `--selfcheck` writes, decodes and reads a test video with the bundle's own
+  ffmpeg.
 
 ## 3.0.0-alpha.2 — 2026-10-27
 

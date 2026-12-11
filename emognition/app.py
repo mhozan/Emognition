@@ -81,10 +81,47 @@ def _selfcheck() -> int:
         _image, problem = render_background(source, (64, 36))
         if problem:
             raise RuntimeError(problem)
+    ffmpeg, n_av = _selfcheck_video()
     print(f"Emognition {__version__} self-check OK "
           f"(python {sys.version.split()[0]}, PTB audio, {n_clips} bundled clips, "
-          f"{len(pictures)} background pictures)")
+          f"{n_av} audiovisual samples, {ffmpeg}, {len(pictures)} background pictures)")
     return 0
+
+
+def _selfcheck_video() -> tuple[str, int]:
+    """Write, probe, decode and read a five-frame clip; count the audiovisual samples.
+
+    A bundle whose ffmpeg is missing or can't run fails here, in CI, on every
+    system. A frozen build must use its own ffmpeg -- imageio-ffmpeg would
+    otherwise fall back quietly to whatever ffmpeg the computer has -- unless
+    IMAGEIO_FFMPEG_EXE names one on purpose.
+    """
+    import numpy as np
+
+    from .naming import scan_stimuli
+    from .ui.assets import audiovisual_dir
+    from .video import decode_stretch, ffmpeg_exe, ffmpeg_version, probe, read_audio
+    from .video.synth import grey_frames, write_clip
+
+    exe = ffmpeg_exe()
+    bundle = getattr(sys, "_MEIPASS", None)
+    chosen = bool(os.environ.get("IMAGEIO_FFMPEG_EXE"))
+    if bundle and not chosen and not os.path.abspath(exe).startswith(os.path.abspath(bundle)):
+        raise RuntimeError(f"the bundle's ffmpeg is missing; found {exe} instead")
+    with tempfile.TemporaryDirectory(prefix="emognition-check-") as folder:
+        t = np.arange(4800) / 48000.0
+        clip = write_clip(os.path.join(folder, "check.mkv"), grey_frames(5), 25,
+                          audio=(0.25 * np.sin(2 * np.pi * 440 * t)).astype(np.float32))
+        info = probe(clip)
+        frames = decode_stretch(clip, 0.0, 0.2, (32, 18)).frames
+        levels = [int(round(f.mean())) for f in frames]
+        sound, rate = read_audio(clip)
+        if (info.n_frames, levels, rate) != (5, [0, 10, 20, 30, 40], 48000) or sound.shape[0] < 4800:
+            raise RuntimeError(f"video check failed: {info.n_frames} frames, levels {levels}, "
+                               f"sound {sound.shape} at {rate} Hz")
+    n_av = sum(1 for s in scan_stimuli(audiovisual_dir()) if s.has_video)
+    words = ffmpeg_version().split()          # "ffmpeg version 7.0.2-static https://..."
+    return f"ffmpeg {words[2] if len(words) > 2 else '?'}", n_av
 
 
 def _psychopy_quit(code: int = 0) -> NoReturn:

@@ -8,7 +8,7 @@
 
 """The experimenter Calibration window (PyQt6): check, document and calibrate a stimulus set.
 
-One recordings folder, chosen at the top, for four tabs:
+One stimulus folder, chosen at the top, for four tabs:
 
 * **Stimuli / naming** -- what each file name says (emotion, speaker sex), how
   balanced the set is, the manifest (stimuli.tsv + .json), legacy -> BIDS names.
@@ -28,7 +28,7 @@ One recordings folder, chosen at the top, for four tabs:
 Every tab explains its methods in a "How it works" panel (ui/calibration_help.py)
 and every control has a tooltip. Anything slow runs on a thread pool, with its
 progress shown (ui/jobs.py), and anything audible in a separate process. Nothing
-writes to the recordings folder except the explicit Rename.
+writes to the stimulus folder except the explicit Rename.
 """
 
 from __future__ import annotations
@@ -214,7 +214,7 @@ def _calibrated_dir(folder: str) -> str:
 class CalibrationWindow(QWidget):
     """Tabbed calibration tools for the experimenter.
 
-    *folder* is the recordings folder to start on (the setup window passes its
+    *folder* is the stimulus folder to start on (the setup window passes its
     Stimulus folder; default: the bundled clips) and *volume* the session Volume
     the SPL tone must play at (the setup window's; default 0.8).
     """
@@ -244,7 +244,7 @@ class CalibrationWindow(QWidget):
         self.folder.setToolTip(TIPS["folder"])
         self.folder.editingFinished.connect(self._on_folder_edited)
         self._last_folder = self.folder.text()
-        browse = self._button("Browse...", "Choose the recordings folder.", secondary=True)
+        browse = self._button("Browse...", "Choose the stimulus folder.", secondary=True)
         browse.clicked.connect(self._browse)
         self.folder_info = _status()
         self.folder_info.setWordWrap(False)
@@ -253,7 +253,7 @@ class CalibrationWindow(QWidget):
         self.help_btn.setChecked(True)
         self.help_btn.toggled.connect(self._show_help)
         top = QHBoxLayout()
-        label = QLabel("Recordings folder")
+        label = QLabel("Stimulus folder")
         label.setToolTip(TIPS["folder"])
         top.addWidget(label)
         top.addWidget(self.folder, 1)
@@ -433,7 +433,7 @@ class CalibrationWindow(QWidget):
                                      + aside + self.stim_status.text())
 
     def _confirm(self, title: str, text: str, detail: str = "") -> bool:
-        """Ask before doing something to the recordings folder (default: No)."""
+        """Ask before doing something to the stimulus folder (default: No)."""
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle(title)
@@ -795,7 +795,7 @@ class CalibrationWindow(QWidget):
     # -- the shared folder -----------------------------------------------
 
     def _browse(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, "Choose the recordings folder",
+        path = QFileDialog.getExistingDirectory(self, "Choose the stimulus folder",
                                                 self.folder.text() or os.getcwd())
         if path:
             self.folder.setText(path)

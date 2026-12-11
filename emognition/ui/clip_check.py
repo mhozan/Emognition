@@ -486,7 +486,7 @@ class ClipCheckTab(QWidget):
     """Quick check of a folder, the selected clip in depth (and playable), deep analysis on request.
 
     *volume* is the session's (clips play at it); *folder_source* gives the
-    window's recordings folder (for Check again); *before_play* is called before
+    window's stimulus folder (for Check again); *before_play* is called before
     a clip plays, to stop anything else using the audio device (the SPL tone).
     """
 

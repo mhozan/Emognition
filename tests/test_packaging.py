@@ -52,3 +52,14 @@ def test_linux_and_windows_keep_the_psychtoolbox_their_timing_was_verified_with(
         pins = _pins(sys_platform)
         assert pins["psychtoolbox"] == "3.0.19.14"
         assert not [name for name in pins if name.startswith("pyobjc")]
+
+
+def test_every_system_gets_ffmpeg_and_the_bundle_keeps_it_and_its_notices():
+    """Video stimuli run imageio-ffmpeg's ffmpeg program: locked everywhere, collected, never excluded."""
+    for sys_platform in ("linux", "win32", "darwin"):
+        assert _pins(sys_platform)["imageio-ffmpeg"] == "0.6.0"     # wheels for all three systems
+    spec = open(os.path.join(os.path.dirname(LOCK), "emognition.spec"), encoding="utf-8").read()
+    collected = spec[spec.index("for pkg in ("): spec.index("):", spec.index("for pkg in ("))]
+    excluded = spec[spec.index("excludes=["): spec.index("]", spec.index("excludes=["))]
+    assert '"imageio_ffmpeg"' in collected and "imageio_ffmpeg" not in excluded
+    assert '("THIRD_PARTY_NOTICES.md", ".")' in spec and '("LICENSE", ".")' in spec

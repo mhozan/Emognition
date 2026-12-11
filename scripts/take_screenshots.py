@@ -83,6 +83,7 @@ def save(img: Image.Image, name: str) -> None:
 
 
 # ── 1. Experimenter setup ────────────────────────────────────────────────────
+from emognition.ui.assets import audiovisual_dir
 from emognition.ui.config_window import ConfigWindow
 from emognition.config import ExperimentSettings
 
@@ -93,20 +94,21 @@ w1 = ConfigWindow(settings_path=os.path.join(tempfile.mkdtemp(), "settings.json"
 w1.apply_settings(ExperimentSettings(
     participant="sub-001",
     experimenter="Researcher",
-    audio_dir="<your audio folder>",
     save_dir="<your save folder>",
 ))
+w1._use_folder(audiovisual_dir())     # the bundled samples: counted, and Present shown...
+w1.audio_dir.setText("<your stimulus folder>")   # ...but no local path in the docs
 w1._refresh_resume()                 # the placeholder folder has no unfinished sessions...
 w1._refresh_next_id()                 # ...and no IDs yet: not this computer's own save folder
 img = grab_widget(w1)
 w1.close()
-save(annotate(img, "Experimenter setup: configure participant, audio folder, mode, and emotions before each session."), "setup.png")
+save(annotate(img, "Experimenter setup: participant, mode, emotions, and the stimulus folder -- "
+                   "sound files, videos, or both -- before each session."), "setup.png")
 
 
 # ── 2. Calibration — four tabs ───────────────────────────────────────────────
 from PyQt6.QtCore import QEventLoop, QTimer
 
-from emognition.ui.assets import audio_dir
 from emognition.ui.calibration_window import CalibrationWindow
 
 
@@ -124,7 +126,7 @@ def settle(window, timeout_ms: int = 30000) -> None:
         app.processEvents()
 
 
-w2 = CalibrationWindow(folder=audio_dir(), volume=0.8)
+w2 = CalibrationWindow(folder=audiovisual_dir(), volume=0.8)    # the bundled RAVDESS samples
 w2.resize(1280, 820)
 w2.show()
 for index, name, caption in (
@@ -132,8 +134,8 @@ for index, name, caption in (
      "Stimuli / naming: what each file name says (emotion, speaker sex), how balanced the set is, "
      "and the manifest. Every tab explains its methods in the panel on the right."),
     (1, "calibration_clips.png",
-     "Clip check: every recording quick-checked at once (levels, noise, speech span, flags), "
-     "the selected one in full (waveform, spectrogram, RMS curve), playable; cards for all on request."),
+     "Clip check: every stimulus's sound quick-checked at once (levels, noise, speech span, flags), "
+     "the selected one in full -- its video's frames over the waveform, spectrogram and RMS curve."),
     (2, "calibration_loudness.png",
      "Loudness & trim: every clip before and after calibration (duration, silence around the speech, "
      "loudness, peak); Apply writes a calibrated copy and measures it again."),
@@ -143,9 +145,9 @@ for index, name, caption in (
 ):
     w2.tabs.setCurrentIndex(index)
     settle(w2)
-    w2.folder.setText("<your audio folder>")      # no local paths in the docs
+    w2.folder.setText("<your stimulus folder>")   # no local paths in the docs
     img = grab_widget(w2)
-    w2.folder.setText(audio_dir())
+    w2.folder.setText(audiovisual_dir())
     save(annotate(img, caption), name)
 w2._wait_for_task()
 w2.close()

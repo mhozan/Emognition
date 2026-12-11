@@ -1,9 +1,10 @@
 # Emognition 3
 
 **Speech Emotion Recognition** — a behavioral experiment platform in which a participant
-hears a short speech clip and identifies the conveyed emotion (happy, scared,
-neutral, sad, or angry). Responses and millisecond-accurate reaction times are
-recorded and exported as Excel, PDF, HTML, and CSV reports.
+hears a short speech clip — or, with audiovisual stimuli, also sees the talker's
+face — and identifies the conveyed emotion (happy, scared, neutral, sad, or
+angry). Responses and millisecond-accurate reaction times are recorded and
+exported as Excel, PDF, HTML, and CSV reports.
 
 A Python / PsychoPy rewrite of the original MATLAB *Emognition 2* (Auditory
 Prostheses & Perception Lab, Boys Town National Research Hospital, 2014–2020),
@@ -21,7 +22,7 @@ and homage.
 | Experimenter setup | Experiment screen | Live monitor |
 |:---:|:---:|:---:|
 | ![Experimenter setup panel](docs/screenshots/setup.png) | ![Experiment response screen](docs/screenshots/experiment.png) | ![Live monitor during a session](docs/screenshots/monitor.png) |
-| Configure participant, audio folder, mode, and emotions before each session. | Participant hears a clip, then clicks the perceived emotion. Buttons activate after the clip ends. | Accuracy and reaction time update trial-by-trial on the experimenter's screen. |
+| Configure participant, stimulus folder, mode, and emotions before each session. | Participant hears a clip, then clicks the perceived emotion. Buttons activate after the clip ends. | Accuracy and reaction time update trial-by-trial on the experimenter's screen. |
 
 <details>
 <summary><strong>Calibration window (4 tabs)</strong></summary>
@@ -41,6 +42,7 @@ and homage.
 | Feature | Details |
 |---|---|
 | **Millisecond-accurate RTs** | PTB-scheduled audio onset; RT measured from both offset (default, matching legacy) and onset |
+| **Audiovisual stimuli** | A talking face with its voice, in sync: the sound is scheduled for the screen refresh that shows the first frame, and each refresh shows the frame due at its middle. Present sound and picture, sound only, or picture only. Ten bundled [RAVDESS](https://zenodo.org/records/1188976) samples |
 | **Test mode** | Blind test — no feedback — full confusion-matrix report |
 | **Familiarization** | The participant just listens and watches: each clip's correct face is revealed after it (the original's passive training) |
 | **Practice** | The participant responds, then gets correct (green) / wrong (orange) feedback before advancing; optionally *retry until correct*, as in the original (its active training) |
@@ -53,11 +55,11 @@ and homage.
 | **Engagement and pacing** | Opt-in: a *Next* button between trials (the original's Extra button), a star every N trials, a break screen every N trials. None of it depends on whether answers are right |
 | **Pause and safe quit** | **P** pauses and resumes; **Esc** asks before quitting. A trial interrupted either way is replayed, and the per-trial CSV counts it |
 | **Crash-safe autosave** | Every trial is on disk the moment it ends; an interrupted session resumes at the next trial, in the same order |
-| **Calibration** | Check a stimulus set at a glance (waveform, spectrogram and RMS curve of every clip, flags for clipping, DC offset, noise, cut-off speech); equalise level (RMS by default, or ITU-R BS.1770 loudness) and trim silence, with before/after charts; BIDS-style renaming; an SPL tone at the session volume. Every step is explained in the window |
+| **Calibration** | Check a stimulus set at a glance (waveform, spectrogram and RMS curve of every clip, flags for clipping, DC offset, noise, cut-off speech; a video's frames on the same time axis); equalise level (RMS by default, or ITU-R BS.1770 loudness) and trim silence — sound and picture together — with before/after charts; BIDS-style renaming; an SPL tone at the session volume. Every step is explained in the window |
 | **Experimenter monitor** | Live per-trial accuracy and RT on the experimenter's screen while the participant runs |
 | **Reports** | Self-contained HTML, PDF (confusion heatmap + RT charts), Excel (4 sheets), CSV |
 | **Multi-display** | Experiment auto-routes to the participant's screen; setup stays on the experimenter's |
-| **Stimulus flexibility** | Legacy `01_ang_f.wav` and BIDS-style `speaker-01_emotion-angry_sex-f.wav` both accepted |
+| **Stimulus flexibility** | Legacy `01_ang_f.wav` and BIDS-style `speaker-01_emotion-angry_sex-f.wav` both accepted, for sound files and videos alike; **Import database…** copies a downloaded RAVDESS or CREMA-D into Emognition's names, and a guide lists [other databases](docs/stimulus-databases.md) |
 | **Open source** | AGPL-3.0-or-later; no MATLAB, no proprietary toolboxes |
 
 ---
@@ -292,7 +294,7 @@ python -m emognition
 
 The settings are grouped in boxes: **Participant**, **Session** and **Order and
 replays** on the left; **Participant screen**, **Engagement and pacing** and
-**Audio and files** on the right. Hover over any setting for what it does, what
+**Stimuli and files** on the right. Hover over any setting for what it does, what
 it does to the data, and its default. Settings that don't apply to the current
 choices are hidden: Retry until correct outside Practice, the slideshow options
 until Slideshow is ticked, the replay limit until replays are allowed.
@@ -300,9 +302,18 @@ until Slideshow is ticked, the replay limit until replays are allowed.
 Your settings are remembered: they're saved when a session starts, when
 Calibration opens and when the window closes. **Reset to defaults** (top right)
 puts every session option back — Test with all five emotions, shuffled, no
-replays, full screen, no captions, the calm gradient, no pacing — and keeps the
-audio and save folders, the experimenter and the Volume (your SPL calibration
-depends on it).
+replays, full screen, no captions, the calm gradient, no pacing, sound and
+picture — and keeps the stimulus and save folders, the experimenter and the
+Volume (your SPL calibration depends on it).
+
+**Stimulus folder** is the folder of stimuli: sound files, videos, or both. The
+line under it counts them ("72 stimuli, all with video · RAVDESS (renamed for
+Emognition)"), and Proceed refuses a folder without any. **Samples** picks a
+bundled set: the ten sound clips, or ten audiovisual clips from RAVDESS. For a
+folder with videos, **Present** chooses how each stimulus is shown: **Sound and
+picture** (the default), **Sound only**, or **Picture only** (silent; the audio
+device isn't opened). With a picture, stimuli that have no video are left out,
+and the reports say how many.
 
 **Participant ID** is filled in with the next free BIDS-style ID (`sub-001`,
 `sub-002`, ...), counting the reports and unfinished sessions in the save
@@ -412,7 +423,7 @@ shows *Paused* or *Quit?* while the session waits.
 ### 2. Calibration
 
 Open **Calibration...** before the first session with a new set of recordings.
-It works on one recordings folder (the setup window's Audio folder) and never
+It works on one stimulus folder (the setup window's Stimulus folder) and never
 changes it, except for the explicit Rename. Each tab explains its methods, with
 the folder's own numbers, in a *How it works* panel, and every control has a
 tooltip.
@@ -420,18 +431,25 @@ tooltip.
 - **Stimuli / naming**: what each file name says (emotion, speaker sex), a chart
   of clips per emotion and sex (unequal counts let a response bias score above
   chance), the `stimuli.tsv` manifest with its `stimuli.json` data dictionary,
-  and renaming legacy names to BIDS style.
+  and renaming legacy names to BIDS style (a video and its sound file are
+  renamed together, after you confirm). **Import database…** copies a
+  downloaded database into Emognition's names (see
+  [Stimulus corpus](#3-stimulus-corpus)); its help panel lists where to find
+  stimuli.
 - **Clip check**: every recording is quick-checked at once (about a
   millisecond a clip) into a sortable table — duration, peak and RMS level,
   silence before and after the speech, noise floor, format, and a small
   waveform. Flags point at the clips worth a listen, which come first: clipped
   samples, a DC offset, a low level (peak below −20 dBFS), noise within 30 dB of
   the speech, speech running into the start or end of the file, a sample rate
-  or channel count unlike the rest. The selected clip is analysed in full for a
-  large view — waveform, spectrogram (0–8 kHz) and the short-time RMS curve the
-  end-of-speech detector decides on, with what trimming would cut — and
-  **Play** (or Space) plays it through the session's own audio path, at its
-  Volume, with a playhead. **Analyze**, on request, makes a spectrogram card
+  or channel count unlike the rest, a sound file out of step with its video, a
+  video whose own sound is silent. A **Video** column gives each picture's size
+  and frame rate. The selected clip is analysed in full for a large view —
+  waveform, spectrogram (0–8 kHz) and the short-time RMS curve the
+  end-of-speech detector decides on, with what trimming would cut; for a
+  stimulus with a video, its frames on the same time axis and how the video's
+  own sound lines up with the sound file — and **Play** (or Space) plays it
+  through the session's own audio path, at its Volume, with a playhead. **Analyze**, on request, makes a spectrogram card
   for every clip on one time scale; the button estimates how long that will
   take on your computer, and it can be cancelled.
 - **Loudness & trim**: *Preview* shows what calibration would change for every
@@ -439,7 +457,12 @@ tooltip.
   table and as before/after charts with the target, ceiling and padding.
   *Apply* writes a calibrated copy to `<folder>_calibrated/`, with a
   `calibration.json` record for your methods section, and measures the written
-  files again. Point the setup window's Audio folder at it to use it.
+  files again. Point the setup window's Stimulus folder at it to use it.
+  **Trim silence** (on, keeping 100 ms) can be switched off. A video is
+  calibrated through its sound — the separate sound file, or its own track
+  written out as a `.wav` — and copied unchanged: the record says where in the
+  video the trimmed sound starts, and sessions show exactly that stretch, so
+  sound and picture stay together.
 - **SPL tone**: a 1 kHz tone at the recordings' average RMS, played through the
   same stereo stream and at the same Volume as the session's clips, for setting
   the presentation level with a sound level meter.
@@ -483,6 +506,60 @@ speaker-02_emotion-happy_sex-f.wav  ...
 Use **Calibration → Stimuli / Naming** to inspect what the app has parsed from
 your folder and confirm each file's detected emotion and sex before running.
 
+Optional BIDS-style parts are kept in order after `sex-`: `lang-`,
+`intensity-`, `sentence-`, `take-`, `voice-` (e.g. `voice-song`).
+`emotion-fearful` counts as scared; a name with an emotion Emognition doesn't
+test (calm, disgust, surprised) is listed as such and not presented.
+
+**Videos** are named the same way, with a video extension (`.mp4`, `.m4v`,
+`.mov`, `.mkv`, `.webm`, `.avi`, `.flv`). A video and a sound file of the same
+name are one stimulus, the sound file being its sound:
+
+```
+speaker-01_emotion-angry_sex-m.mp4     the picture
+speaker-01_emotion-angry_sex-m.wav     its sound (optional: else the video's own track)
+```
+
+**Published databases.** *Calibration → Stimuli → Import database…* (or
+`scripts/import_database.py`) reads a downloaded **RAVDESS** or **CREMA-D** —
+the folder or the zip files themselves — and copies the recordings you choose
+(spoken or sung, the five emotions, with video) into one folder under
+Emognition's names, e.g. `speaker-01_emotion-angry_sex-m_intensity-normal_sentence-1_take-1.mp4`
+and its `.wav`. The download is never changed. Beside the copies go
+`stimuli.tsv` (every file's original name), a `README.md` and a
+`dataset_description.json` with the database's licence and citation — and the
+reports quote it. A sound file that doesn't line up with its video (one RAVDESS
+`.wav` starts 67 ms early) is moved to `set_aside/`, so that stimulus plays its
+video's own sound. [docs/stimulus-databases.md](docs/stimulus-databases.md)
+lists more databases — CREMA-D, JAVMEPS, SAVEE, eNTERFACE'05, MEAD, GEMEP,
+IEMOCAP and others — with their access terms; the same guide is in the
+Calibration window's help.
+
+### Audiovisual stimuli: how sound and picture stay together
+
+- **One rule places the sound.** A sound file starts with the video's first
+  frame, unless the folder's `calibration.json` says where its trimmed sound
+  begins. If a sound file and its video differ in length by more than 50 ms
+  and nothing says why, the session refuses to start and names the files —
+  a trimmed `.wav` beside an untrimmed video would otherwise play out of sync.
+- **The start is put on a screen refresh.** Each clip is decoded into memory
+  at its on-screen size before it plays (the next one while the participant
+  answers). The refresh period is measured from the window's own refreshes;
+  the sound is scheduled with PsychToolbox for the refresh that shows the
+  first frame, and the reaction-time clock starts there.
+- **Each refresh shows the frame due at its middle**, so a frame boundary that
+  falls on a refresh never flickers between two frames. The trial ends when the
+  sound's duration has elapsed, exactly as with sound only; the picture then
+  leaves the screen.
+- **Checked every trial:** how late the first frame came, late refreshes, and
+  frames an ideal display would have shown but didn't. They go into the
+  reports, the per-trial CSV (`video_late_start_ms`) and the session's `.json`.
+- **Your display's own lag** can't be seen by software. If you measure it
+  (a phone filming at 240 fps, or a photodiode), `--av-offset-ms` starts the
+  sound that much after the first frame is sent.
+- RAVDESS's videos carry their own sound one frame (33 ms) late; its separate
+  `.wav` files have the original timing, which is why the importer pairs them.
+
 ### 4. Reports
 
 After each session these files are written to your chosen save folder. The raw
@@ -491,8 +568,10 @@ CSV goes first, so the data is safe even if a later format fails:
 - `ParticipantID_YYYYMMDD_HHMMSS.csv` — per-trial raw data, plus `_summary.csv`
 - `.json` — how the session was run: every setting, the **random seed** and the
   resulting trial order, the background plan, timing quality (refresh rate,
-  dropped frames, predicted audio latency) and software versions. Re-run the
-  exact same order with `--seed <seed>`.
+  dropped frames, predicted audio latency, and for videos the picture's
+  timing) and software versions; with videos, also how they were presented,
+  each trial's video and stretch, what was left out, and the stimulus folder's
+  source and citation. Re-run the exact same order with `--seed <seed>`.
 - `.html` — self-contained dark-themed report with confusion matrix, RT
   distribution charts (onset + offset), per-trial table
 - `.pdf` — same content, portable
@@ -507,7 +586,12 @@ Raw % correct gives a participant who answers "Neutral" every time 100% on
 Neutral; Hu and κ don't. They also give the RT median, SD and IQR, and the
 confusion matrix as counts and as % of each row (Excel sheet *Confusion (% of
 row)*, and `_confusion.csv` in long format for R/pandas). The per-trial CSV
-records which background picture was on screen.
+records which background picture was on screen, and — at the end, so existing
+scripts keep working — `video_file`, `modality` (`audio`, `av` or `video`) and
+`video_late_start_ms`. The session details include **Presentation** (sound
+only, sound and picture, or picture only) and, when the stimulus folder has a
+`dataset_description.json` (imported databases and the bundled samples do),
+**Stimulus source**: the database, its licence and its DOI.
 
 **If a session is interrupted** (a crash, a power cut, the window closed), its
 trials are not lost: each one is written to
@@ -529,6 +613,10 @@ Reaction times are measured **two ways**, matching the original tool:
   when the clip *ends* to the response. Positive = answered after the clip.
 - **From audio onset** — time from when the clip *starts*. Both are included in
   the Excel and HTML reports.
+- **With a video**, the clip starts at the sound's first sample, on the screen
+  refresh that shows its frame (picture only: where that sample would be), and
+  ends when the sound's duration has elapsed — so the RTs mean the same in
+  every mode.
 - **From the end of speech** *(per-trial CSV, `rt_speech_offset_s`)* — time
   from the moment the voice actually stops: the last moment within 40 dB of
   the clip's peak. A file's trailing silence and any calibration padding
@@ -559,17 +647,22 @@ pytest -v tests/test_timing.py   # just the timing tests
 ```
 emognition/
   core/        UI-free logic: emotions, stimuli, timing, scoring, session modes
-  audio/       Loudness normalization (RMS, LUFS, peak), speech endpoints/trim, clip analysis, SPL tone
-  naming/      BIDS-style canonical names + legacy parser + TSV manifest
+  audio/       Loudness normalization (RMS, LUFS, peak), speech endpoints/trim, clip analysis,
+               the sound/picture sync rule, SPL tone
+  video/       ffmpeg (bundled) as a subprocess: probe, decode, sound tracks; refresh arithmetic
+  naming/      BIDS-style canonical names + legacy parser + TSV manifest; pairing by name;
+               database importer (RAVDESS, CREMA-D)
+  playlist.py  What each trial plays, settled before the participant's window opens
   imaging/     Backgrounds, picture import, the calibration clip cards (Pillow)
   ui/          PyQt6 setup/calibration/monitor windows; PsychoPy experiment window
   reports/     HTML, PDF, Excel, CSV writers
   io/          File helpers: open/reveal, autosave and resume, spreadsheet-safe text
 assets/
   audio/       10 reference clips (5 emotions × 2 sexes), BIDS-named
+  audiovisual/ 10 RAVDESS samples (video + .wav each; CC BY-NC-SA 4.0, see its README)
   images/      Emoticon buttons, backgrounds, icon
 matlab/        Original MATLAB sources (reference + homage)
-scripts/       Build helpers; timing spike
+scripts/       Build helpers; timing spike; import_database.py; make_av_samples.py
 tests/         pytest suite
 ```
 
@@ -625,7 +718,13 @@ Options:
   --selfcheck        Headless import test — use to verify a frozen bundle
   --participant ID   Participant label [sub-001]
   --experimenter ID  Experimenter name [APPstaff]
-  --audio-dir PATH   Folder of .wav stimuli (default: bundled reference clips)
+  --stimulus-dir PATH  Folder of stimuli: sound files, videos, or both
+                     (default: the bundled clips; bundled:audiovisual for the
+                     bundled RAVDESS samples; --audio-dir is the old name)
+  --modality M       auto | audio | av | video  [auto: sound and picture when
+                     the folder has videos, else sound only]
+  --av-offset-ms MS  Start the sound MS ms after a video's first frame is sent
+                     (a measured display lag; -1000..1000)  [0]
   --save-dir PATH    Output folder for reports [save_location/ next to the app,
                      or in the current folder when run from source]
   --mode MODE        test | passive (Familiarization) | active (Practice)  [test]

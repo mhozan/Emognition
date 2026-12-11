@@ -13,6 +13,7 @@
 #     pyinstaller emognition.spec
 # Result: dist/emognition/emognition   (run with --selfcheck to verify the bundle)
 
+import os
 import sys
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules
@@ -38,6 +39,7 @@ for pkg in (
     "json_tricks",
     "openpyxl",       # ships .xlsx template files that static analysis misses
     "fpdf",           # fpdf2's import name (data: an sRGB ICC profile for PDF/A)
+    "imageio_ffmpeg", # video stimuli: its binaries/ folder holds the ffmpeg program
 ):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas
@@ -69,9 +71,16 @@ hiddenimports += [
     "emognition.audio",
 ]
 
-# Our own package + its asset tree (audio clips, emoticon images, background).
+# Our own package + its asset tree (audio clips, audiovisual samples, emoticon
+# images, backgrounds), and the notices that go with them.
+# Output of a developer's own runs (calibrated copies, imported databases:
+# gitignored *_calibrated/ and *_emognition/ folders) is left out.
 hiddenimports += collect_submodules("emognition")
-datas += [("assets", "assets")]
+for entry in sorted(os.listdir("assets")):
+    if not entry.endswith(("_calibrated", "_emognition")):
+        source = os.path.join("assets", entry)
+        datas.append((source, os.path.join("assets", entry) if os.path.isdir(source) else "assets"))
+datas += [("LICENSE", "."), ("THIRD_PARTY_NOTICES.md", ".")]
 
 a = Analysis(
     ["scripts/emognition_launcher.py"],
@@ -82,13 +91,14 @@ a = Analysis(
     hookspath=[],
     runtime_hooks=[],
     # Drop heavyweight packages PsychoPy only imports lazily for features we
-    # don't use (movies, camera, the Coder IDE, Arrow/HDF5 data export). This
-    # is the difference between a ~1.1 GB and a ~0.55 GB bundle. wxPython is
-    # likewise unused (we build the UI on PyQt6).
+    # don't use (its own movie players, camera, the Coder IDE, Arrow/HDF5 data
+    # export). This is the difference between a ~1.1 GB and a ~0.55 GB bundle.
+    # wxPython is likewise unused (we build the UI on PyQt6). Video stimuli need
+    # only imageio-ffmpeg's ffmpeg program (collected above, ~30 MB), not these.
     excludes=[
         "wx",
         "cv2", "opencv_python",          # camera / OpenCV
-        "imageio_ffmpeg", "ffpyplayer", "moviepy", "proglog",  # movie playback
+        "ffpyplayer", "moviepy", "proglog",  # PsychoPy's movie playback
         "pyarrow", "tables", "numexpr", "blosc2",  # Arrow / HDF5 data export
         "jedi", "parso", "IPython",      # Coder IDE autocomplete
     ],

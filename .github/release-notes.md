@@ -16,7 +16,8 @@ On an Intel Mac, run Emognition from source: see the
 > [RAVDESS](https://zenodo.org/records/1188976) (Livingstone & Russo, 2018,
 > *PLoS ONE* 13(5): e0196391), under
 > [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):
-> non-commercial use only. See `THIRD_PARTY_NOTICES.md` in the download.
+> non-commercial use only. The downloads also include FFmpeg (GPL), which
+> Emognition runs to read videos. See `THIRD_PARTY_NOTICES.md` in the download.
 
 ### Windows
 

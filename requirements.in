@@ -49,5 +49,10 @@ numpy                          # ditto; gradient rendering and audio envelopes
 pyloudnorm                     # perceived loudness, ITU-R BS.1770 (LUFS)
 # soundfile is already pulled in by psychopy (wav read/write)
 
+# --- Video stimuli (probe, decode, sound tracks; emognition/video/) ---
+imageio-ffmpeg                 # already a psychopy dependency: its wheels carry a static
+                               # ffmpeg program for each OS, which Emognition runs as a
+                               # separate process (no Python video library is needed)
+
 # --- Packaging (the double-click executable) ---
 pyinstaller                    # build per-OS bundles: scripts/build_executable.sh
