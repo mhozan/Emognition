@@ -182,6 +182,18 @@ def rename_preview(plan, shown: int = 4) -> str:
     return "\n".join(lines)
 
 
+def database_hint(records) -> str:
+    """" These look like RAVDESS files: ..." when names Emognition can't read are a database's."""
+    from ..naming.importer import identify
+
+    unread = [r.filename for r in records if r.status == "UNRECOGNIZED"]
+    db = identify(unread) if unread else None
+    if db is None:
+        return ""
+    return (f" These look like {db.name} files: Import database... copies them with Emognition's "
+            "names (the originals stay as they are).")
+
+
 def stimuli_summary(records) -> str:
     """One line for the Stimuli tab: how many files a session can use, and why not the rest."""
     usable = sum(1 for r in records if r.recognized)
@@ -277,6 +289,7 @@ class CalibrationWindow(QWidget):
         browser.document().setDefaultStyleSheet(HELP_CSS)
         browser.document().setIndentWidth(16)               # list indent (Qt's default is 40 px)
         browser.setHtml(html)
+        browser.setOpenExternalLinks(True)              # the database guide links to each database
         browser.setMinimumWidth(280)
         browser.setVisible(self.help_btn.isChecked() if hasattr(self, "help_btn") else True)
         self._helps.append(browser)
@@ -308,6 +321,8 @@ class CalibrationWindow(QWidget):
         write.clicked.connect(self._write_manifest)
         rename = self._button("Rename legacy → canonical", TIPS["rename"], secondary=True)
         rename.clicked.connect(self._rename_canonical)
+        import_db = self._button("Import database...", TIPS["import_db"], secondary=True)
+        import_db.clicked.connect(self._import_database)
 
         heading = QLabel("Balance")
         heading.setObjectName("heading")
@@ -323,7 +338,7 @@ class CalibrationWindow(QWidget):
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(_row(inspect, write, rename))
+        layout.addLayout(_row(inspect, write, rename, 12, import_db))
         layout.addLayout(body, 1)
         layout.addWidget(self.stim_status)
         split, self.stim_help = self._with_help(content, stimuli_help())
@@ -346,7 +361,7 @@ class CalibrationWindow(QWidget):
             for r in recs
         ])
         self._show_balance(recs)
-        self.stim_status.setText(stimuli_summary(recs))
+        self.stim_status.setText(stimuli_summary(recs) + database_hint(recs))
 
     def _show_balance(self, recs) -> None:
         """Clips per emotion (in report-code order) and speaker sex."""
@@ -397,6 +412,19 @@ class CalibrationWindow(QWidget):
         self.clip_check.forget()                             # the file names changed
         self._plan_for = self._tone_for = None
         self.stim_status.setText(result.summary())
+
+    def _import_database(self) -> None:
+        """Copy a downloaded database into a folder of Emognition names, then open that folder."""
+        from .import_dialog import ImportDialog
+
+        dialog = ImportDialog(self, start=self.folder.text())
+        if dialog.exec() == ImportDialog.DialogCode.Accepted and dialog.imported:
+            self.folder.setText(dialog.imported)
+            self._on_folder_changed()
+            self.tabs.setCurrentIndex(0)
+            self._inspect_stimuli()
+            self.stim_status.setText(f"Imported {dialog.copied} files into {dialog.imported}. "
+                                     + self.stim_status.text())
 
     def _confirm(self, title: str, text: str, detail: str = "") -> bool:
         """Ask before doing something to the recordings folder (default: No)."""

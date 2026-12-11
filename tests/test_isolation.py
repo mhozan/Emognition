@@ -38,6 +38,8 @@ _FORBIDDEN = ("psychopy", "psychtoolbox", "pyglet", "PyQt6")
     "emognition.ui.assets",
     "emognition.ui.geometry",
     "emognition.video",
+    "emognition.core.databases",
+    "emognition.naming.importer",
 ])
 def test_module_imports_no_gui_or_psychopy(module):
     code = (

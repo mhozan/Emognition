@@ -159,6 +159,20 @@ def entity_value(value: str) -> str:
     return re.sub(r"[_\s/\\]+", "-", value.strip()).strip("-")
 
 
+def entities_filename(entities: dict[str, str], extension: str) -> str:
+    """A canonical name from ``key -> value`` parts: known keys in :data:`ENTITY_ORDER`, then the rest.
+
+    The emotion is written as Emognition's word when it is one of the five
+    ("fearful" becomes "scared"); any other emotion keeps its own word.
+    """
+    parts = dict(entities)
+    emotion = _EMOTION_VALUES.get(parts.get("emotion", "").lower())
+    if emotion is not None:
+        parts["emotion"] = emotion.name.lower()
+    keys = [k for k in ENTITY_ORDER if parts.get(k)] + [k for k in parts if k not in ENTITY_ORDER and parts[k]]
+    return "_".join(f"{entity_value(k)}-{entity_value(parts[k])}" for k in keys) + extension
+
+
 def to_canonical_filename(
     emotion: Emotion,
     sex: Sex,

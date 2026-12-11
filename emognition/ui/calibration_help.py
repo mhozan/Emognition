@@ -84,6 +84,11 @@ TIPS: dict[str, str] = {
         "(speaker-01_emotion-angry_sex-f.wav) in place. Never overwrites a file; manifest rows "
         "follow their files."),
     "col_file": "The file name in this folder.",
+    "import_db": (
+        "Copy a downloaded database (RAVDESS, CREMA-D) into a new folder with Emognition's "
+        "names: straight from its zip files or its folders. The download is never changed; the "
+        "copy keeps every original name in stimuli.tsv, and the database's licence and "
+        "citation."),
     "col_video": (
         "The stimulus's picture: a video with the same name as its sound file. '(the same "
         "file)' means the sound is the video's own track. Empty: an audio-only stimulus."),
@@ -200,6 +205,29 @@ TIPS: dict[str, str] = {
 
 # -- How it works: Stimuli / naming ------------------------------------------
 
+def databases_help() -> str:
+    """"Where to find stimuli": the database records (core/databases.py) for the help panel."""
+    import html
+
+    from ..core.databases import DATABASES, DISCLAIMER
+
+    blocks = [f'<h3>Where to find stimuli</h3><p class="muted">{html.escape(DISCLAIMER)}</p>']
+    for db in DATABASES:
+        uses = "Import database&hellip; reads its downloads." if db.imports else \
+            "Rename its files to Emognition's names to use them."
+        if db.key == "ravdess-landmarks":
+            uses = "Not clips: tracking data, matched to imported RAVDESS clips through stimuli.tsv."
+        blocks.append(
+            f'<p><a href="{html.escape(db.url)}"><b>{html.escape(db.name)}</b></a> &mdash; '
+            f"{html.escape(db.media)}. {html.escape(db.speakers)}; {html.escape(db.language)}.<br>"
+            f"<b>Licence and access</b> (checked {db.verified}): {html.escape(db.licence)} "
+            f"{html.escape(db.access)}<br>"
+            f"<b>In Emognition:</b> {uses}"
+            + (f'<br><span class="muted">{html.escape(db.citation)}</span>' if db.citation else "")
+            + "</p>")
+    return "\n".join(blocks)
+
+
 def stimuli_help() -> str:
     return f"""
 <h3>What a file name must say</h3>
@@ -238,13 +266,27 @@ writing it again keeps what you typed. <code>stimuli.json</code> is its data
 dictionary (each column's meaning and allowed values, BIDS-style), so the folder
 documents itself.</p>
 
+<h3>Import database</h3>
+<p>Published databases name their files their own way (RAVDESS:
+<code>01-01-05-01-01-01-01.mp4</code>) and often ship them in zip files.
+<b>Import database&hellip;</b> copies one into a new folder with Emognition's
+names, straight from the zip files or the unpacked folders: each recording's
+video and sound file side by side
+(<code>speaker-01_emotion-angry_sex-m_intensity-normal_sentence-1_take-1.mp4</code>
+and <code>&hellip;.wav</code>). You choose spoken or sung clips, only the five
+emotions, and only recordings with video. The download is never changed;
+<code>stimuli.tsv</code> keeps every original name (so companion data such as
+the RAVDESS landmark tracking still matches), and <code>README.md</code> and
+<code>dataset_description.json</code> carry the licence and the citation. Then
+calibrate the new folder as any other.</p>
+
 <h3>Rename legacy &rarr; canonical</h3>
 <p>Renames legacy files in place to BIDS-style names
 (<code>01_ang_f.wav</code> &rarr; <code>speaker-01_emotion-angry_sex-f.wav</code>),
 after asking. It is the only button in this window that changes the recordings
 folder: it never overwrites a file, a sound file and its video are renamed
 together or not at all, and the manifest rows follow their files.</p>
-"""
+""" + databases_help()
 
 
 # -- How it works: Clip check ------------------------------------------------
