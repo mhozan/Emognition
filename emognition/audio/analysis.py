@@ -35,6 +35,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..core.stimuli import is_hidden
 from .endpoints import endpoints_from_rms, frame_rms
 from .loudness import to_mono
 
@@ -269,8 +270,12 @@ def analyse_samples(samples: np.ndarray, rate: int, *, path: str = "") -> ClipAn
 
 
 def wav_files(folder: str) -> list[str]:
-    """The .wav files in *folder*, sorted (raises OSError if it can't be listed)."""
-    return sorted(os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith(".wav"))
+    """The .wav files in *folder*, sorted (raises OSError if it can't be listed).
+
+    Hidden files are left out: macOS's ``._clip.wav`` companions are not audio.
+    """
+    return sorted(os.path.join(folder, f) for f in os.listdir(folder)
+                  if f.lower().endswith(".wav") and not is_hidden(f))
 
 
 def _read(path: str) -> tuple[np.ndarray, int]:

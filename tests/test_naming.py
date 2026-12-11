@@ -201,3 +201,19 @@ def test_manifest_reader_forgives_excel_edits(tmp_path):
     first, second = read_manifest_tsv(str(path))
     assert first.filename == "01_hap_f.wav" and first.loudness_lufs == -23.5
     assert second.filename == "02_sad_m.wav" and second.notes == ""
+
+
+def test_hidden_files_are_never_stimuli(tmp_path):
+    """macOS leaves ``._name`` companions on USB sticks and shares: names without sound."""
+    from emognition.audio.analysis import wav_files
+    from emognition.core import scan_audio_dir
+    from emognition.naming import build_manifest
+
+    _touch(tmp_path, "01_ang_f.wav", "._01_ang_f.wav",
+           "speaker-02_emotion-sad_sex-m.wav", "._speaker-02_emotion-sad_sex-m.wav", ".hidden_hap_m.wav")
+    kept = ["01_ang_f.wav", "speaker-02_emotion-sad_sex-m.wav"]
+    assert [s.filename for s in scan_stimuli(str(tmp_path))] == kept
+    assert [s.filename for s in scan_audio_dir(str(tmp_path))] == ["01_ang_f.wav"]
+    assert [r.filename for r in build_manifest(str(tmp_path))] == kept
+    assert [os.path.basename(p) for p in wav_files(str(tmp_path))] == kept
+    assert validate_against_folder(build_manifest(str(tmp_path)), str(tmp_path)) == ([], [])

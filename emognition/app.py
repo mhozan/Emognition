@@ -277,6 +277,26 @@ def _stimuli_from_paths(paths: list[str], audio_folder: str):
     return stimuli
 
 
+def _find_stimuli(folder: str):
+    """Every stimulus in *folder* (canonical BIDS-style AND legacy names).
+
+    Raises:
+        ValueError: with a message for the experimenter, when the folder can't
+            be read (missing, not a folder, no permission) or holds no stimulus.
+            It used to be an uncaught ``FileNotFoundError``: a traceback in the
+            log where the experimenter needed one plain sentence.
+    """
+    from .naming import scan_stimuli
+
+    try:
+        stimuli = scan_stimuli(folder)   # accepts canonical (BIDS) AND legacy names
+    except OSError as exc:
+        raise ValueError(f"Cannot read the stimulus folder {folder}: {exc.strerror or exc}") from exc
+    if not stimuli:
+        raise ValueError(f"No audio stimuli found in {folder}.")
+    return stimuli
+
+
 def _open_session_log(path: str, header: dict | None):
     """Start (or, with header=None, continue) the autosave log; None if impossible."""
     from .io.autosave import SessionLog
@@ -335,7 +355,6 @@ def _run_session(args: argparse.Namespace) -> int:
     from .core import SessionMode, build_trial_list
     from .core.backgrounds import resolve_background
     from .io.autosave import PARTIAL_SUFFIX
-    from .naming import scan_stimuli
     from .ui.assets import Caption, audio_dir, background_folders, default_save_dir
     from .ui.experiment_window import ExperimentAborted, TestExperiment
 
@@ -348,9 +367,10 @@ def _run_session(args: argparse.Namespace) -> int:
             print(str(exc), file=sys.stderr)
             return 1
     else:
-        stimuli = scan_stimuli(audio_folder)   # accepts canonical (BIDS) AND legacy names
-        if not stimuli:
-            print(f"No audio stimuli found in {audio_folder}.", file=sys.stderr)
+        try:
+            stimuli = _find_stimuli(audio_folder)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
             return 1
         # One recorded seed drives every random choice, so a session's order can be
         # reproduced exactly (--seed) -- the original never seeded its RNG at all,

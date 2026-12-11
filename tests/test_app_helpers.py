@@ -165,3 +165,13 @@ def test_speech_offset_rt_survives_moved_or_missing_clips(tmp_path):
     app._add_speech_offset_rts([r1, r2], [Stimulus(path=moved, emotion=Emotion.SAD, sex=Sex.MALE)])
     assert r1.rt_speech_offset == pytest.approx(0.3, abs=0.02)        # found by name
     assert r2.rt_speech_offset is None                                 # unreadable: no value
+
+
+def test_a_missing_or_empty_stimulus_folder_is_a_message_not_a_traceback(tmp_path):
+    with pytest.raises(ValueError, match="Cannot read the stimulus folder"):
+        app._find_stimuli(str(tmp_path / "moved-away"))
+    (tmp_path / "notes.txt").write_text("no clips here")
+    with pytest.raises(ValueError, match="No audio stimuli found"):
+        app._find_stimuli(str(tmp_path))
+    (tmp_path / "01_hap_f.wav").write_bytes(b"")
+    assert [s.filename for s in app._find_stimuli(str(tmp_path))] == ["01_hap_f.wav"]

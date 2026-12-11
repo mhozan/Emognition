@@ -21,7 +21,7 @@ from .emotions import (
     TAG_TO_EMOTION,
     TAG_TO_SEX,
 )
-from .stimuli import parse_stimulus_filename, scan_audio_dir
+from .stimuli import is_hidden, parse_stimulus_filename, scan_audio_dir
 from .responses import Response
 from .trials import build_trial_list, summarize_stimuli, StimulusBreakdown
 from .timing import ReactionTime, reaction_time
@@ -48,6 +48,7 @@ __all__ = [
     "TAG_TO_SEX",
     "parse_stimulus_filename",
     "scan_audio_dir",
+    "is_hidden",
     # trial sequencing
     "build_trial_list",
     "summarize_stimuli",

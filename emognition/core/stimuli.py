@@ -38,6 +38,16 @@ _PATTERN = re.compile(
 )
 
 
+def is_hidden(name: str) -> bool:
+    """True for a file the operating system hides: its name starts with a dot.
+
+    macOS writes an "AppleDouble" companion (``._01_ang_f.wav``) beside every
+    file it copies to a USB stick or a network share. Such a file has a
+    stimulus's name but none of its sound, so no folder scan may count it.
+    """
+    return os.path.basename(name).startswith(".")
+
+
 def parse_stimulus_filename(path: str) -> Stimulus | None:
     """Parse one filename into a :class:`Stimulus`, or ``None`` if it doesn't match.
 
@@ -63,11 +73,14 @@ def parse_stimulus_filename(path: str) -> Stimulus | None:
 def scan_audio_dir(directory: str) -> list[Stimulus]:
     """Return every valid stimulus in *directory*, sorted by filename.
 
-    Non-matching files (wrong extension, missing EMO_G suffix) are silently
-    skipped, exactly as the original program tolerated stray files in the folder.
+    Non-matching files (wrong extension, missing EMO_G suffix) and hidden files
+    are silently skipped, exactly as the original program tolerated stray files
+    in the folder.
     """
     stimuli: list[Stimulus] = []
     for entry in sorted(os.listdir(directory)):
+        if is_hidden(entry):
+            continue
         stim = parse_stimulus_filename(os.path.join(directory, entry))
         if stim is not None:
             stimuli.append(stim)

@@ -27,6 +27,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from ..core.emotions import Emotion
+from ..core.stimuli import is_hidden
 from ..io.spreadsheet import neutralize, restore
 from .entities import (
     _EMOTION_VALUES,
@@ -187,7 +188,8 @@ def _record_from_filename(directory: str, name: str) -> StimulusRecord:
 def build_manifest(directory: str, *, extensions: tuple[str, ...] = (".wav",)) -> list[StimulusRecord]:
     """Bootstrap a manifest by parsing every audio filename in *directory*."""
     exts = tuple(e.lower() for e in extensions)
-    names = sorted(f for f in os.listdir(directory) if f.lower().endswith(exts))
+    names = sorted(f for f in os.listdir(directory)
+                   if f.lower().endswith(exts) and not is_hidden(f))
     return [_record_from_filename(directory, n) for n in names]
 
 
@@ -230,7 +232,8 @@ def validate_against_folder(
 ) -> tuple[list[str], list[str]]:
     """Reconcile manifest vs disk. Returns (missing_files, files_not_in_manifest)."""
     exts = tuple(e.lower() for e in extensions)
-    on_disk = {f for f in os.listdir(directory) if f.lower().endswith(exts)}
+    on_disk = {f for f in os.listdir(directory)
+               if f.lower().endswith(exts) and not is_hidden(f)}
     in_manifest = {r.filename for r in records}
     missing = sorted(in_manifest - on_disk)       # listed but not present
     extra = sorted(on_disk - in_manifest)          # present but not listed

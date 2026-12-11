@@ -257,6 +257,12 @@ def test_tone_plays_at_the_session_volume(app, calib, monkeypatch):
     assert "This folder" in calib.tone_help.toPlainText()
 
 
+def test_each_play_button_explains_itself(app, calib):
+    """One key used to be defined twice, so the clip's Play showed the tone's tooltip."""
+    assert "selected clip" in calib.clip_check.play_btn.toolTip()
+    assert "1 kHz" not in calib.clip_check.play_btn.toolTip()
+
+
 def test_tone_numbers_add_the_volume_in_db():
     text = tone_numbers(0.1, 0.5)                 # -20 dBFS, and -6.0 dB of Volume
     assert "−20.0" in text and "−26.0" in text and "−6.0 dB" in text

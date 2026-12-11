@@ -26,13 +26,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from emognition.audio import NormalizationMethod, apply_plan, plan_batch  # noqa: E402
+from emognition.audio.analysis import wav_files  # noqa: E402
 from emognition.audio.preprocess import DEFAULT_PAD_S  # noqa: E402
 
 
 def _wavs(folder: str) -> list[str]:
-    return sorted(
-        os.path.join(folder, f) for f in os.listdir(folder) if f.lower().endswith(".wav")
-    )
+    return wav_files(folder)
 
 
 def main(argv: list[str] | None = None) -> int:

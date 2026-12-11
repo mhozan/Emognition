@@ -564,7 +564,7 @@ class ClipCheckTab(QWidget):
         self.stack.addWidget(self.table)
         self.stack.addWidget(self.cards)
 
-        self.play_btn = self._button("▶ Play", TIPS["play"])
+        self.play_btn = self._button("▶ Play", TIPS["play_clip"])
         self.play_btn.clicked.connect(self.toggle_play)
         self.play_btn.setEnabled(False)
         self.play_status = QLabel("")

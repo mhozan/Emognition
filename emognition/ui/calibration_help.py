@@ -107,7 +107,7 @@ TIPS: dict[str, str] = {
         "flagged clips come first."),
     "view_cards": "A spectrogram card for every clip (click Analyze to fill it).",
     "flagged_only": "Show only the clips with a flag.",
-    "play": (
+    "play_clip": (
         "Hear the selected clip as a participant will: through the session's audio path, at its "
         "Volume (Space, or a double-click, does the same). The first play takes a second or two "
         "to open the audio device."),
@@ -170,7 +170,7 @@ TIPS: dict[str, str] = {
         "quieter than the target by the amount shown."),
     # SPL tone
     "seconds": "How long the tone plays (2-300 s); Stop ends it early.",
-    "play": (
+    "play_tone": (
         "Play a steady 1 kHz tone at the folder's average level, through the same stereo stream "
         "and at the same Volume as the session's clips."),
     "stop": "Stop the tone.",

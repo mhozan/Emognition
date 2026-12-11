@@ -555,7 +555,7 @@ class CalibrationWindow(QWidget):
         self.tone_seconds.setToolTip(TIPS["seconds"])
         length = QLabel("Length")
         length.setToolTip(TIPS["seconds"])
-        play = self._button("Play tone", TIPS["play"])
+        play = self._button("Play tone", TIPS["play_tone"])
         play.clicked.connect(self._play_tone)
         stop = self._button("Stop", TIPS["stop"], secondary=True)
         stop.clicked.connect(self._stop_tone)
