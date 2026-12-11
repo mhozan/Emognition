@@ -45,6 +45,7 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -54,6 +55,7 @@ from PyQt6.QtWidgets import (
 
 from ..config import (
     ALL_EMOTION_TAGS,
+    BUNDLED_AUDIOVISUAL,
     CLEARED_DIR,
     ExperimentSettings,
     amend_participant_id,
@@ -79,9 +81,11 @@ from ..io.lines import LineBuffer
 from .theme import apply_theme
 from .assets import audio_dir as _bundled_audio_dir
 from .assets import (
+    audiovisual_dir,
     background_folders,
     background_path,
     default_save_dir as _default_save_dir,
+    resolve_stimulus_dir,
     self_command,
     user_backgrounds_dir,
     user_data_dir,
@@ -98,6 +102,9 @@ _PROCEED_LABELS = {"passive": "Start Familiarization", "active": "Start Practice
                    "test": "Proceed to Test"}
 _EMOTION_LABELS = {"hap": "Happy", "sca": "Scared", "neu": "Neutral",
                    "sad": "Sad", "ang": "Angry"}
+# How a folder with videos is presented ("auto" = sound and picture, falling back
+# to sound only for a folder without videos). See core/playback.py.
+_PRESENT_ITEMS = [("Sound and picture", "auto"), ("Sound only", "audio"), ("Picture only", "video")]
 
 # Background preview size (16:9) and the participant window's plain colour
 # (PsychoPy rgb -0.3 -> 89/255), shown for "None (plain)".
@@ -191,11 +198,45 @@ def _pixmap(image) -> QPixmap:
     return pixmap
 
 
+def _same_folder(a: str, b: str) -> bool:
+    return bool(a) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 def _unless_default(path: str, default: str) -> str:
     """"" if *path* is the default location (so the default is resolved at run time)."""
-    if path and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(default)):
-        return ""
-    return path
+    return "" if _same_folder(path, default) else path
+
+
+def _stimulus_setting(path: str) -> str:
+    """The stimulus folder as a setting: a bundled set by its token, never this install's path."""
+    if _same_folder(path, audiovisual_dir()):
+        return BUNDLED_AUDIOVISUAL
+    return _unless_default(path, _bundled_audio_dir())
+
+
+def stimulus_summary(folder: str) -> tuple[str, int, int]:
+    """(one line for the setup window, stimuli, stimuli with video) for *folder*.
+
+    Names only -- no file is opened -- so it is instant even for a large
+    folder: "36 stimuli, all with video · RAVDESS (renamed for Emognition)".
+    """
+    from ..core.databases import read_dataset_description
+    from ..naming import scan_stimuli
+
+    if not os.path.isdir(folder):
+        return "Folder not found.", 0, 0
+    try:
+        stimuli = scan_stimuli(folder)
+    except OSError as exc:
+        return f"Can't read this folder: {exc.strerror or exc}", 0, 0
+    if not stimuli:
+        return ("No stimuli here. Names like 01_ang_f.wav or speaker-01_emotion-angry_sex-f.mp4 "
+                "are read (Calibration... can rename and import).", 0, 0)
+    n, n_video = len(stimuli), sum(1 for s in stimuli if s.has_video)
+    videos = "sound only" if not n_video else "all with video" if n_video == n else f"{n_video} with video"
+    line = f"{n} stimul{'us' if n == 1 else 'i'}, {videos}"
+    name = str(read_dataset_description(folder).get("Name", "")).strip()
+    return (line + (f" · {name}" if name else "")), n, n_video
 
 
 # Tooltips, written for the experimenter -- a technician, an SLP or an audiologist:
@@ -263,8 +304,19 @@ _TIPS = {
     "stars_every": "A star every N trials, filling a row under the progress bar. Never tied to correctness. 'off' = no stars.",
     "break_every": "A 'Time for a short break!' screen every N trials; it waits for Continue. 'off' = no breaks.",
     "audio_dir": (
-        "Folder of .wav stimuli, named 01_ang_f.wav (legacy) or speaker-01_emotion-angry_sex-f.wav "
-        "(BIDS). Use Calibration... first to inspect the names, equalise loudness and trim silence."),
+        "Folder of stimuli: sound files (.wav), videos (.mp4, .mov, ...) or both -- a video and a "
+        ".wav of the same name are one stimulus, the .wav its sound. Named 01_ang_f.wav (legacy) "
+        "or speaker-01_emotion-angry_sex-f.wav (BIDS-style). Use Calibration... first to check the "
+        "names, equalise loudness and trim silence; its Import database... brings in RAVDESS or "
+        "CREMA-D."),
+    "samples": (
+        "Use a bundled set: the ten sound clips, or ten audiovisual clips from RAVDESS (two "
+        "actors, five emotions; CC BY-NC-SA 4.0, see the folder's README)."),
+    "present": (
+        "How each stimulus is presented, for a folder with videos. Sound and picture: the face "
+        "and its voice together, in sync. Sound only: as with sound files. Picture only: the "
+        "face, silent (the audio device isn't opened). With a picture, stimuli without a video "
+        "are left out and counted in the reports."),
     "volume": (
         "Digital gain applied to every clip, 0-1 (0.80 = -1.9 dB). Set the presentation level "
         "with the SPL tone (Calibration...) at this same value, then leave it -- and the system "
@@ -281,8 +333,8 @@ _TIPS = {
         "IDs still count as used."),
     "reset": (
         "Put every session option back to its default: Test with all five emotions, shuffled, "
-        "no replays, full screen, no captions, the calm gradient, no pacing. The folders, the "
-        "experimenter and the Volume stay."),
+        "no replays, full screen, no captions, the calm gradient, no pacing, sound and picture. "
+        "The folders, the experimenter and the Volume stay."),
     "proceed": "Save these settings and start the session in its own window.",
 }
 
@@ -341,6 +393,8 @@ class ConfigWindow(QWidget):
         self._next_id = ""                      # the save folder's next free ID
         self._replays_auto = True               # the replay limit follows the emotion count
         self._notice_unfinished = False         # the status line is the "unfinished" notice
+        self._n_stimuli = 0                     # in the stimulus folder (names only)
+        self._av_offset_ms = 0.0                # set on the command line only; kept as saved
         self.setWindowTitle("Emognition - Setup")
         self.setStyleSheet(_STYLE)
         self.resize(1080, 780)
@@ -353,12 +407,13 @@ class ConfigWindow(QWidget):
             except Exception:
                 notice = "Saved settings could not be read; starting from defaults."
         if self.audio_dir.text() and not os.path.isdir(self.audio_dir.text()):
-            notice = f"Saved audio folder not found ({self.audio_dir.text()}); using the bundled clips."
+            notice = f"Saved stimulus folder not found ({self.audio_dir.text()}); using the bundled clips."
             self.audio_dir.clear()
         # First-run defaults: pre-fill any folder that is still blank so the
         # experimenter can click Proceed without hunting for paths first.
         if not self.audio_dir.text():
             self.audio_dir.setText(_bundled_audio_dir())
+            self._on_stimulus_dir_changed()
         if not self.save_dir.text():
             self.save_dir.setText(_default_save_dir())
         # A new session is usually a new participant: start from the next free ID.
@@ -454,11 +509,17 @@ class ConfigWindow(QWidget):
                          self.break_label, self.break_every, "trials"), 1, 0, 1, 3)
         right.addWidget(box)
 
-        box, g = self._group("Audio and files")
-        self._labelled(g, 0, "Audio folder", self.audio_dir, _TIPS["audio_dir"],
-                       self._browse_button(self.audio_dir))
-        self._labelled(g, 1, "Volume", _row(self.volume, 8, self.volume_db), _TIPS["volume"])
-        self._labelled(g, 2, "Save folder", self.save_dir, _TIPS["save_dir"],
+        box, g = self._group("Stimuli and files")
+        self._labelled(g, 0, "Stimulus folder", self.audio_dir, _TIPS["audio_dir"],
+                       self._browse_button(self.audio_dir, on_change=self._on_stimulus_dir_changed))
+        g.addWidget(self.stimulus_count, 1, 1)
+        g.addWidget(self.samples_btn, 1, 2, Qt.AlignmentFlag.AlignTop)
+        self.present_label = QLabel("Present")
+        self._tip(_TIPS["present"], self.present_label)
+        g.addWidget(self.present_label, 2, 0)
+        g.addWidget(self.present, 2, 1, 1, 2)
+        self._labelled(g, 3, "Volume", _row(self.volume, 8, self.volume_db), _TIPS["volume"])
+        self._labelled(g, 4, "Save folder", self.save_dir, _TIPS["save_dir"],
                        self._browse_button(self.save_dir, on_change=self._on_save_dir_changed))
         right.addWidget(box)
         right.addStretch(1)
@@ -509,6 +570,7 @@ class ConfigWindow(QWidget):
             box_.toggled.connect(self._on_emotions_changed)
         self._on_replays_toggled(self.allow_replays.isChecked())
         self.save_dir.editingFinished.connect(self._on_save_dir_changed)
+        self.audio_dir.editingFinished.connect(self._on_stimulus_dir_changed)
 
     def _make_widgets(self) -> None:
         """Every control, with its tooltip; :meth:`_build` lays them out."""
@@ -519,7 +581,23 @@ class ConfigWindow(QWidget):
         self.new_id_btn.clicked.connect(self._on_new_id)
         self._tip(tips["new_id"], self.new_id_btn)
         self.experimenter = QLineEdit()
-        self.audio_dir = QLineEdit()
+        self.audio_dir = QLineEdit()            # the stimulus folder (the setting's old name)
+        self.stimulus_count = QLabel()
+        self.stimulus_count.setWordWrap(True)
+        self.samples_btn = QPushButton("Samples")
+        self.samples_btn.setObjectName("browse")
+        self._tip(tips["samples"], self.samples_btn)
+        samples = QMenu(self.samples_btn)
+        for label, folder in (("Bundled sound clips", _bundled_audio_dir()),
+                              ("Bundled audiovisual clips (RAVDESS)", audiovisual_dir())):
+            action = samples.addAction(label)
+            action.setEnabled(os.path.isdir(folder))
+            action.triggered.connect(lambda _checked=False, f=folder: self._use_folder(f))
+        self.samples_btn.setMenu(samples)
+        self.present = QComboBox()
+        for label, value in _PRESENT_ITEMS:
+            self.present.addItem(label, value)
+        self._tip(tips["present"], self.present)
         self.save_dir = QLineEdit()
         self.caption = QComboBox(); self.caption.addItems(_CAPTIONS)
         self.mode = QComboBox()
@@ -671,6 +749,33 @@ class ConfigWindow(QWidget):
     def _on_emotions_changed(self, *_args) -> None:
         if self.allow_replays.isChecked() and self._replays_auto:
             self._set_replay_limit(self._n_emotions())
+
+    # -- the stimuli ---------------------------------------------------------------
+
+    def _stimulus_folder(self) -> str:
+        return self.audio_dir.text().strip() or _bundled_audio_dir()
+
+    def _use_folder(self, folder: str) -> None:
+        """Samples: put a bundled folder in the field."""
+        self.audio_dir.setText(folder)
+        self._on_stimulus_dir_changed()
+
+    def _on_stimulus_dir_changed(self) -> None:
+        """Count the folder's stimuli; offer Present only when some have a video."""
+        line, self._n_stimuli, n_video = stimulus_summary(self._stimulus_folder())
+        self.stimulus_count.setText(line)
+        self.stimulus_count.setStyleSheet("color:#5a5a7a;" if self._n_stimuli else "color:#c62828;")
+        self.present_label.setVisible(n_video > 0)
+        self.present.setVisible(n_video > 0)
+
+    def _modality_value(self) -> str:
+        """The Present choice; "auto" when the folder has no videos (Present is hidden)."""
+        value = self.present.currentData()
+        return value if self.present.isVisibleTo(self) and isinstance(value, str) else "auto"
+
+    def _select_modality(self, value: str) -> None:
+        index = self.present.findData("auto" if value == "av" else value)
+        self.present.setCurrentIndex(max(0, index))
 
     # -- participant IDs and unfinished sessions -------------------------------
 
@@ -945,7 +1050,7 @@ class ConfigWindow(QWidget):
             # The bundled clips / default save folder are stored as "" ("use the
             # default"), never as this install's absolute path: after an upgrade
             # or a move, that path would point at a stale or missing copy.
-            audio_dir=_unless_default(self.audio_dir.text().strip(), _bundled_audio_dir()),
+            audio_dir=_stimulus_setting(self.audio_dir.text().strip()),
             save_dir=_unless_default(self.save_dir.text().strip(), _default_save_dir()),
             caption=self.caption.currentText(),
             fullscreen=self.fullscreen.isChecked(),
@@ -965,12 +1070,14 @@ class ConfigWindow(QWidget):
             stars_every=self.stars_every.value(),
             break_every=self.break_every.value(),
             max_run=self.max_run.value(),
+            modality=self._modality_value(),
+            av_offset_ms=self._av_offset_ms,
         )
 
     def apply_settings(self, s: ExperimentSettings) -> None:
         self.participant.setText(s.participant)
         self.experimenter.setText(s.experimenter)
-        self.audio_dir.setText(s.audio_dir)
+        self.audio_dir.setText(resolve_stimulus_dir(s.audio_dir) if s.audio_dir else "")
         self.save_dir.setText(s.save_dir)
         if s.caption in _CAPTIONS:
             self.caption.setCurrentText(s.caption)
@@ -998,6 +1105,10 @@ class ConfigWindow(QWidget):
         self.slideshow.setChecked(slideshow)
         self._on_slideshow_toggled(slideshow)            # (toggled doesn't fire if unchanged)
         self._select_background(background)
+        self._select_modality(s.modality)
+        self._av_offset_ms = s.av_offset_ms
+        if self.audio_dir.text():
+            self._on_stimulus_dir_changed()
 
     def _save_settings(self) -> str:
         """Remember the form for next time; returns why that failed ("" when saved)."""
@@ -1012,8 +1123,9 @@ class ConfigWindow(QWidget):
         choice = self._choose(
             "Reset to defaults?",
             "Every session option goes back to its default: Test with all five emotions, "
-            "shuffled, no replays, full screen, no captions, the calm gradient, no pacing.",
-            "Kept: the audio and save folders, the experimenter, and the Volume (your SPL "
+            "shuffled, no replays, full screen, no captions, the calm gradient, no pacing, "
+            "sound and picture.",
+            "Kept: the stimulus and save folders, the experimenter, and the Volume (your SPL "
             "calibration depends on it).",
             ["Reset", "Cancel"],
         )
@@ -1035,6 +1147,10 @@ class ConfigWindow(QWidget):
         settings = self.settings_from_form()
         if not settings.emotions:
             self._say("Select at least one emotion.", "#c62828")
+            return
+        self._on_stimulus_dir_changed()         # the folder may have changed since it was counted
+        if not self._n_stimuli:
+            self._say(f"{self._stimulus_folder()}: {self.stimulus_count.text()}", "#c62828")
             return
         try:   # same check the session makes, but before anything launches
             resolve_background(settings.background_spec, picture_folders=background_folders(),
@@ -1236,6 +1352,7 @@ class ConfigWindow(QWidget):
 
     def _on_calibration_closed(self) -> None:
         self._calib = None
+        self._on_stimulus_dir_changed()         # Calibration may have renamed or imported files
         self.show()
         self.raise_()
         self.activateWindow()

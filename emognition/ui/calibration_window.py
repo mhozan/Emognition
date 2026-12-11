@@ -73,7 +73,7 @@ from ..naming import (
     write_data_dictionary,
     write_manifest,
 )
-from .assets import audio_dir, self_command
+from .assets import audio_dir, resolve_stimulus_dir, self_command
 from .calibration_charts import BalanceChart, StripChart, fmt_value
 from .calibration_help import (
     HELP_CSS,
@@ -215,7 +215,7 @@ class CalibrationWindow(QWidget):
     """Tabbed calibration tools for the experimenter.
 
     *folder* is the recordings folder to start on (the setup window passes its
-    Audio folder; default: the bundled clips) and *volume* the session Volume
+    Stimulus folder; default: the bundled clips) and *volume* the session Volume
     the SPL tone must play at (the setup window's; default 0.8).
     """
 
@@ -659,7 +659,7 @@ class CalibrationWindow(QWidget):
         self.loud_status.setText(
             f"Wrote {len(written)} files{videos} to {plan.out_dir} · measured again: "
             f"{in_sentence(loud.title)} spread {fmt_value(loud.spread_after, unit)} {unit}. "
-            "Point the setup window's Audio folder at it to use it.")
+            "Point the setup window's Stimulus folder at it to use it.")
         self.use_calibrated.show()
 
     def _use_calibrated(self) -> None:
@@ -839,7 +839,7 @@ class CalibrationWindow(QWidget):
 
 
 def _saved_folder_and_volume() -> tuple[str | None, float | None]:
-    """The Audio folder and Volume last saved by the setup window, if any."""
+    """The Stimulus folder and Volume last saved by the setup window, if any."""
     from ..config import ExperimentSettings
     from .config_window import default_settings_path
 
@@ -850,8 +850,8 @@ def _saved_folder_and_volume() -> tuple[str | None, float | None]:
         settings = ExperimentSettings.load(path)
     except (OSError, ValueError, TypeError):
         return None, None
-    folder = settings.audio_dir if settings.audio_dir and os.path.isdir(settings.audio_dir) else None
-    return folder, settings.volume
+    folder = resolve_stimulus_dir(settings.audio_dir) if settings.audio_dir else None
+    return (folder if folder and os.path.isdir(folder) else None), settings.volume
 
 
 def run_calibration_ui() -> int:

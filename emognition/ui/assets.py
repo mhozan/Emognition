@@ -67,6 +67,28 @@ def audio_dir() -> str:
     return os.path.join(assets_root(), "audio")
 
 
+def audiovisual_dir() -> str:
+    """Folder holding the bundled audiovisual samples (RAVDESS clips; see its README)."""
+    return os.path.join(assets_root(), "audiovisual")
+
+
+def resolve_stimulus_dir(setting: str | None) -> str:
+    """The folder a stimulus-folder setting means.
+
+    ``""`` is the bundled sound clips and :data:`~emognition.config.BUNDLED_AUDIOVISUAL`
+    the bundled audiovisual samples -- resolved here, at run time, so a saved
+    setting never holds this install's own path (stale after an upgrade or a
+    move). Anything else is a folder of the experimenter's.
+    """
+    from ..config import BUNDLED_AUDIOVISUAL
+
+    if not setting:
+        return audio_dir()
+    if setting == BUNDLED_AUDIOVISUAL:
+        return audiovisual_dir()
+    return setting
+
+
 def _image(name: str) -> str:
     return os.path.join(assets_root(), "images", name)
 

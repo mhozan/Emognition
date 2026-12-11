@@ -42,11 +42,23 @@ def window(app, tmp_path, monkeypatch):
 
 
 def _run_until(app, steps, timeout_ms=3000):
-    """Run the event loop through (delay_ms, action) steps; return the exit code."""
-    for delay, action in steps:
-        QtCore.QTimer.singleShot(delay, action)
-    QtCore.QTimer.singleShot(timeout_ms, lambda: app.exit(99))
-    return app.exec()
+    """Run the event loop through (delay_ms, action) steps; return the exit code.
+
+    The timers are stopped afterwards: a pending ``app.exit(99)`` would end the
+    next test's event loop early (QApplication.exit ends every loop).
+    """
+    timers = []
+    for delay, action in [*steps, (timeout_ms, lambda: app.exit(99))]:
+        timer = QtCore.QTimer()
+        timer.setSingleShot(True)
+        timer.timeout.connect(action)
+        timer.start(delay)
+        timers.append(timer)
+    try:
+        return app.exec()
+    finally:
+        for timer in timers:
+            timer.stop()
 
 
 def test_closing_the_monitor_mid_session_keeps_the_app_alive(app, window):
@@ -477,3 +489,51 @@ def test_theme_overrides_a_dark_desktop_palette(app):
     assert p.color(R.Text).lightness() < 60 and p.color(R.ButtonText).lightness() < 60
     assert p.color(G.Disabled, R.Text) != p.color(G.Active, R.Text)   # greyed, visibly
     assert p.color(R.ToolTipBase).lightness() < 80 and p.color(R.ToolTipText).lightness() > 240
+
+
+def _touch(folder, *names):
+    folder.mkdir(exist_ok=True)
+    for name in names:
+        (folder / name).write_bytes(b"")
+    return folder
+
+
+def test_the_stimulus_folder_is_counted_and_present_shows_only_for_videos(window, tmp_path):
+    assert window.stimulus_count.text() == "10 stimuli, sound only"
+    assert not window.present.isVisibleTo(window) and window.settings_from_form().modality == "auto"
+    faces = _touch(tmp_path / "faces", "01_hap_f.wav", "01_hap_f.mp4", "02_sad_m.mp4", "03_ang_f.wav")
+    (faces / "dataset_description.json").write_text('{"Name": "Test faces"}')
+    window.audio_dir.setText(str(faces))
+    window._on_stimulus_dir_changed()
+    assert window.stimulus_count.text() == "3 stimuli, 2 with video · Test faces"
+    assert window.present.isVisibleTo(window) and window.settings_from_form().modality == "auto"
+    window.present.setCurrentIndex(window.present.findData("video"))
+    s = window.settings_from_form()
+    assert s.modality == "video" and "--modality" in s.to_argv()
+    window.apply_settings(s)                                  # remembered as chosen
+    assert window.present.currentData() == "video"
+
+
+def test_the_bundled_audiovisual_set_is_saved_as_a_token_not_a_path(window, tmp_path, monkeypatch):
+    from emognition.config import BUNDLED_AUDIOVISUAL
+    from emognition.ui import assets
+
+    samples = _touch(tmp_path / "audiovisual", "speaker-01_emotion-happy_sex-m.mp4")
+    monkeypatch.setattr(config_window, "audiovisual_dir", lambda: str(samples))
+    monkeypatch.setattr(assets, "audiovisual_dir", lambda: str(samples))
+    window._use_folder(str(samples))
+    s = window.settings_from_form()
+    assert s.audio_dir == BUNDLED_AUDIOVISUAL and f"--stimulus-dir={BUNDLED_AUDIOVISUAL}" in s.to_argv()
+    window.audio_dir.clear()
+    window.apply_settings(s)
+    assert window.audio_dir.text() == str(samples)            # this install's own copy
+    assert window.stimulus_count.text() == "1 stimulus, all with video"
+
+
+def test_proceed_refuses_a_folder_without_stimuli(window, tmp_path):
+    window.audio_dir.setText(str(_touch(tmp_path / "empty", "notes.txt")))
+    window._on_proceed()
+    assert window._proc is None and "No stimuli here" in window.status.text()
+    window.audio_dir.setText(str(tmp_path / "gone"))
+    window._on_proceed()
+    assert window._proc is None and "Folder not found" in window.status.text()

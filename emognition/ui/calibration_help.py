@@ -450,7 +450,7 @@ sample format (16-bit stays 16-bit), the videos, the folder's README, licence
 and citation files, and <code>{SIDECAR_NAME}</code> with the method, target,
 ceiling, padding and every file's trims and gain (and, for a video, where its
 sound starts), for the methods section. The originals are never changed. Point
-the setup window's <b>Audio folder</b> at the calibrated folder to use it.</p>
+the setup window's <b>Stimulus folder</b> at the calibrated folder to use it.</p>
 
 <h3>Reaction times</h3>
 <p>Answers are taken once a clip has finished playing. The <b>file-offset

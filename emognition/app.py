@@ -416,10 +416,10 @@ def _run_session(args: argparse.Namespace) -> int:
     from .core.playback import Modality
     from .io.autosave import PARTIAL_SUFFIX
     from .playlist import media_record, presentable, resolve_modality
-    from .ui.assets import Caption, audio_dir, background_folders, default_save_dir
+    from .ui.assets import Caption, background_folders, default_save_dir, resolve_stimulus_dir
     from .ui.experiment_window import ExperimentAborted, TestExperiment
 
-    stimulus_folder = args.audio_dir or audio_dir()
+    stimulus_folder = resolve_stimulus_dir(args.audio_dir)
     saved_media: list[dict] | None = None
     if resume_header:
         seed = int(resume_header["random_seed"])
@@ -915,7 +915,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stimulus-dir", "--audio-dir", dest="audio_dir", default=None,
                         metavar="FOLDER",
                         help="folder of stimuli: sound files, videos, or both paired by name "
-                             "(default: the bundled clips; --audio-dir is the old name)")
+                             "(default: the bundled sound clips; 'bundled:audiovisual' for the "
+                             "bundled audiovisual samples; --audio-dir is the old name)")
     parser.add_argument("--modality", choices=["auto", "audio", "av", "video"], default="auto",
                         help="how stimuli are presented: auto (default: sound and picture when "
                              "the folder has videos, else sound only), audio (sound only), av "

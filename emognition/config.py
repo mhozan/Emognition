@@ -41,6 +41,11 @@ DEFAULT_PARTICIPANT = f"{ID_PREFIX}{1:0{ID_DIGITS}d}"
 _STAMP = r"_\d{8}_\d{6}"
 
 
+# The bundled audiovisual samples, as a stimulus-folder setting ("" is the bundled
+# sound clips). Resolved to a folder by ui.assets.resolve_stimulus_dir.
+BUNDLED_AUDIOVISUAL = "bundled:audiovisual"
+
+
 def participant_file_stem(participant: str) -> str:
     """The participant label as used in report file names: letters, digits, - and _.
 
@@ -140,8 +145,9 @@ class ExperimentSettings:
 
     participant: str = DEFAULT_PARTICIPANT
     experimenter: str = "APPstaff"
-    # The stimulus folder ("" -> the bundled clips). Still called audio_dir in
-    # saved settings, so older settings files keep working.
+    # The stimulus folder ("" -> the bundled clips, BUNDLED_AUDIOVISUAL -> the
+    # bundled audiovisual samples). Still called audio_dir in saved settings, so
+    # older settings files keep working.
     audio_dir: str = ""
     save_dir: str = ""           # "" -> default (./save_location)
     caption: str = "none"        # none | english | mandarin | spanish
