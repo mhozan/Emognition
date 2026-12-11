@@ -423,8 +423,14 @@ class CalibrationWindow(QWidget):
             self._on_folder_changed()
             self.tabs.setCurrentIndex(0)
             self._inspect_stimuli()
+            aside = ""
+            if dialog.set_aside:
+                n = len(dialog.set_aside)
+                aside = (f"{n} separate sound file{'s' if n != 1 else ''} didn't line up with "
+                         f"{'their videos' if n != 1 else 'its video'} and {'were' if n != 1 else 'was'} "
+                         "moved to set_aside/: those stimuli play the video's own sound (see README.md). ")
             self.stim_status.setText(f"Imported {dialog.copied} files into {dialog.imported}. "
-                                     + self.stim_status.text())
+                                     + aside + self.stim_status.text())
 
     def _confirm(self, title: str, text: str, detail: str = "") -> bool:
         """Ask before doing something to the recordings folder (default: No)."""

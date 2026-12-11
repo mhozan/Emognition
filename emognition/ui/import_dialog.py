@@ -45,6 +45,7 @@ from ..naming.importer import (
     plan_import,
     run_import,
     scan_download,
+    set_aside_in,
 )
 from .jobs import Job
 
@@ -93,6 +94,7 @@ class ImportDialog(QDialog):
         self.setMinimumWidth(640)
         self.imported = ""              # the destination, once the copy succeeded
         self.copied = 0                 # how many files were copied
+        self.set_aside: list[str] = []  # sound files moved aside: they didn't line up with their videos
         self._start = start
         self._sources: list[str] = []
         self._download: Download | None = None
@@ -255,6 +257,7 @@ class ImportDialog(QDialog):
 
     def _on_imported(self, written: list[str]) -> None:
         self.imported, self.copied = self._plan.destination, len(written)
+        self.set_aside = set_aside_in(self.imported)
         self.accept()
 
     def _on_import_failed(self, message: str) -> None:

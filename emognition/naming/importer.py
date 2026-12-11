@@ -54,6 +54,9 @@ from .entities import _EMOTION_VALUES, entities_filename
 from .ravdess import AUDIO_ONLY, AUDIO_VIDEO, VIDEO_ONLY, parse_ravdess_name
 
 _MEDIA = tuple(AUDIO_EXTENSIONS) + tuple(VIDEO_EXTENSIONS)
+# Where a separate sound file that doesn't line up with its video is moved, so
+# the stimulus plays the video's own sound instead (see _set_aside_out_of_step).
+SET_ASIDE_DIR = "set_aside"
 
 
 class ImportCancelled(Exception):
@@ -426,8 +429,60 @@ def run_import(plan: ImportPlan, *, progress: Callable[[int, int], None] | None 
         written.append(target)
         if progress is not None:
             progress(done + 1, len(copies))
-    write_notices(plan)
-    return written
+    moved = _set_aside_out_of_step(plan)
+    write_notices(plan, moved)
+    where = {os.path.join(plan.destination, name): os.path.join(plan.destination, SET_ASIDE_DIR, name)
+             for name in moved}
+    return [where.get(path, path) for path in written]
+
+
+def _set_aside_out_of_step(plan: ImportPlan) -> dict[str, str]:
+    """Move each separate sound file that doesn't line up with its video into ``set_aside/``.
+
+    The copies are checked with the rule a session uses
+    (:func:`emognition.audio.sync.where_sound_starts`): a sound file and its
+    video of different lengths can't be placed one on the other. A database's
+    own files can disagree -- one RAVDESS sound file has 67 ms more at its start
+    than its video -- and one such pair would stop every session and every
+    calibration of the folder. Its sound file is set aside instead (moved, never
+    deleted), so the stimulus plays its video's own sound, which the video file
+    keeps in step with the picture. A pair that can't be measured, or whose
+    picture is a silent video-only file, is left as copied.
+
+    Returns ``{sound file's new name: why}``.
+    """
+    import soundfile as sf
+
+    from ..audio.sync import where_sound_starts
+    from ..video import VideoError, probe
+
+    moved: dict[str, str] = {}
+    for rec in plan.recordings:
+        if rec.video is None or rec.sound is None or rec.silent_video:
+            continue
+        sound_name, video_name = rec.new_name(rec.sound), rec.new_name(rec.video)
+        sound = os.path.join(plan.destination, sound_name)
+        try:
+            sound_s = sf.info(sound).duration
+            video_s = probe(os.path.join(plan.destination, video_name)).duration
+        except (OSError, RuntimeError, VideoError):
+            continue
+        if where_sound_starts(sound_s, video_s, sound_name=sound_name, video_name=video_name).ok:
+            continue
+        aside = os.path.join(plan.destination, SET_ASIDE_DIR)
+        os.makedirs(aside, exist_ok=True)
+        os.replace(sound, os.path.join(aside, sound_name))
+        moved[sound_name] = (f"{rec.sound.name} lasts {sound_s:.3f} s but its video {rec.video.name} "
+                             f"{video_s:.3f} s, so where it belongs in the video is unknown")
+    return moved
+
+
+def set_aside_in(destination: str) -> list[str]:
+    """The sound files an import set aside in *destination* (names), if any."""
+    try:
+        return sorted(os.listdir(os.path.join(destination, SET_ASIDE_DIR)))
+    except OSError:
+        return []
 
 
 # -- what travels with the copies ---------------------------------------------------------
@@ -453,7 +508,7 @@ def dataset_description(db: StimulusDatabase) -> dict:
     return {key: value for key, value in record.items() if value}
 
 
-def readme(plan: ImportPlan) -> str:
+def readme(plan: ImportPlan, set_aside: dict[str, str] | None = None) -> str:
     """``README.md`` for an imported copy: what it is, its licence, what was changed, how to cite."""
     from .. import __version__
 
@@ -472,20 +527,30 @@ def readme(plan: ImportPlan) -> str:
         "unchanged. `stimuli.tsv` gives each file's original name (`source_file`, `source_video`).",
         "",
     ]
+    if set_aside:
+        lines += [f"**Set aside:** {len(set_aside)} separate sound file{'s' if len(set_aside) != 1 else ''} "
+                  f"did not line up with {'their videos' if len(set_aside) != 1 else 'its video'} and "
+                  f"{'were' if len(set_aside) != 1 else 'was'} moved to `{SET_ASIDE_DIR}/`; "
+                  f"{'those stimuli play their' if len(set_aside) != 1 else 'that stimulus plays its'} "
+                  "video's own sound instead.", ""]
+        lines += [f"- `{name}`: {why}." for name, why in sorted(set_aside.items())] + [""]
     if db.citation:
         lines += [f"**Cite:** {db.citation}", ""]
     lines += [f"Imported with Emognition {__version__} on {date.today().isoformat()}.", ""]
     return "\n".join(lines)
 
 
-def write_notices(plan: ImportPlan) -> None:
-    """Write README.md, dataset_description.json and the stimulus manifest beside the copies."""
+def write_notices(plan: ImportPlan, set_aside: dict[str, str] | None = None) -> None:
+    """Write README.md, dataset_description.json and the stimulus manifest beside the copies.
+
+    *set_aside* names the sound files moved to ``set_aside/`` (and why).
+    """
     from .manifest import build_manifest, merge_manifest, read_manifest_tsv, write_data_dictionary, write_manifest
     from .pairing import pairing_key
 
     dest = plan.destination
     with open(os.path.join(dest, "README.md"), "w", encoding="utf-8") as fh:
-        fh.write(readme(plan))
+        fh.write(readme(plan, set_aside))
     with open(os.path.join(dest, "dataset_description.json"), "w", encoding="utf-8") as fh:
         json.dump(dataset_description(plan.database), fh, indent=2, ensure_ascii=False)
         fh.write("\n")
@@ -502,6 +567,11 @@ def write_notices(plan: ImportPlan) -> None:
         record.source_video = rec.video.name if rec.video is not None else ""
         if rec.silent_video:
             record.notes = "The picture is the video-only version: its own sound track is silent."
+        moved = (set_aside or {}).get(rec.new_name(rec.sound)) if rec.sound is not None else None
+        if moved:
+            record.source_file = ""
+            record.notes = (f"The sound is the video's own track: the separate sound file was set aside "
+                            f"in {SET_ASIDE_DIR}/ ({moved}).")
     manifest = os.path.join(dest, "stimuli.tsv")
     if os.path.exists(manifest):
         try:
@@ -527,5 +597,6 @@ __all__ = [
     "recordings_in",
     "run_import",
     "scan_download",
+    "set_aside_in",
     "write_notices",
 ]

@@ -275,3 +275,34 @@ def test_plans_are_values(ravdess, tmp_path):
     plan = plan_import(download, identify(f.name for f in download.files), ImportChoices(), str(tmp_path / "out"))
     smaller = dataclasses.replace(plan, recordings=plan.recordings[:1])
     assert len(smaller.copies) == 2 and len(plan.copies) == 7
+
+
+def test_a_sound_file_out_of_step_with_its_video_is_set_aside(tmp_path):
+    """Real clips this time: one pair lines up, the other's sound has 0.2 s more than its video."""
+    import numpy as np
+    import soundfile as sf
+
+    from emognition.audio.preprocess import folder_sources
+    from emognition.naming.importer import SET_ASIDE_DIR, set_aside_in
+    from emognition.naming.manifest import read_manifest_tsv
+    from emognition.video.synth import grey_frames, write_clip
+
+    rate, fps = 48000, 25
+    sound = (0.1 * np.sin(np.arange(rate) * 2 * np.pi * 220 / rate)).astype(np.float32)     # 1.0 s
+    src = tmp_path / "RAVDESS" / "Actor_01"
+    src.mkdir(parents=True)
+    for code, extra in (("05", 0.0), ("04", 0.2)):                                         # angry, sad
+        write_clip(str(src / f"01-01-{code}-01-01-01-01.mp4"), grey_frames(fps), fps, audio=sound)
+        padded = np.concatenate([np.zeros(int(extra * rate), np.float32), sound])
+        sf.write(src / f"03-01-{code}-01-01-01-01.wav", padded, rate, subtype="PCM_16")
+    download = scan_download([str(tmp_path / "RAVDESS")])
+    plan = plan_import(download, identify([f.name for f in download.files]), ImportChoices(), str(tmp_path / "out"))
+    written = run_import(plan)
+    out = tmp_path / "out"
+    sad = "speaker-01_emotion-sad_sex-m_intensity-normal_sentence-1_take-1"
+    assert set_aside_in(str(out)) == [f"{sad}.wav"]
+    assert str(out / SET_ASIDE_DIR / f"{sad}.wav") in written                    # moved, not deleted
+    assert all(not s.problem for s in folder_sources(str(out)))                  # the folder is ready
+    assert "**Set aside:** 1 separate sound file" in (out / "README.md").read_text()
+    notes = {r.filename: r for r in read_manifest_tsv(str(out / "stimuli.tsv"))}
+    assert notes[f"{sad}.mp4"].source_file == "" and SET_ASIDE_DIR in notes[f"{sad}.mp4"].notes

@@ -101,6 +101,7 @@ def test_the_calibration_window_spots_database_names_and_offers_the_import(app, 
 
             def __init__(self, *_args, **_kwargs):
                 self.imported, self.copied = str(tmp_path / "copy"), 2
+                self.set_aside = ["speaker-02_emotion-sad_sex-f.wav"]
 
             def exec(self):
                 os.makedirs(self.imported, exist_ok=True)
@@ -112,6 +113,7 @@ def test_the_calibration_window_spots_database_names_and_offers_the_import(app, 
         window._import_database()
         assert window.folder.text() == str(tmp_path / "copy")
         assert window.stim_status.text().startswith("Imported 2 files into")
+        assert "1 separate sound file didn't line up with its video" in window.stim_status.text()
         assert window.stim_table.rowCount() == 1
     finally:
         window.clip_check.shutdown()

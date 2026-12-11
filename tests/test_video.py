@@ -63,6 +63,26 @@ def test_framecrc_lists_frames_in_showing_order():
     assert [pts for pts, _ in listing.frames] == [0, 512, 1024, 1536]    # decoding order differs
 
 
+# The end of a RAVDESS video's listing: its last frame lies outside the MP4's
+# edit list, flagged discard (F=0x4); the decoder never outputs it.
+_FRAMECRC_DISCARD = """\
+#tb 0: 1/30000
+#dimensions 0: 1280x720
+#sar 0: 1/1
+0,      -1001,          0,     1001,   102527, 0x8f4ecf9d
+0,          0,       3003,     1001,    44777, 0xca8af690, F=0x0
+0,       1001,       1001,     1001,    19362, 0x1df59132, F=0x0
+0,       2002,       2002,     1001,    23184, 0xcb73fa14, F=0x0
+0,       3003,       4004,     1001,    53817, 0x7529745f, F=0x4
+"""
+
+
+def test_frames_outside_the_edit_list_are_not_counted():
+    info = video_info("x.mp4", parse_framecrc(_FRAMECRC_DISCARD), parse_banner(""))
+    assert info.n_frames == 4 and info.frame_times[-1] == pytest.approx(3003 / 30000)
+    assert info.duration == pytest.approx(4 * 1001 / 30000)       # not 5 frames
+
+
 _BANNER = """\
 Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'clip.mp4':
   Duration: 00:00:03.87, start: 0.000000, bitrate: 10154 kb/s

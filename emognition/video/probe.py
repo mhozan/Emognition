@@ -21,6 +21,12 @@ the video's own sound track is moved to (see :mod:`.audio`).
 Frames are listed in decoding order, which differs from showing order when a
 codec uses B-frames, so the times are sorted. A frame's own timestamp is what
 counts, so a variable frame rate needs no special case.
+
+**Frames nobody sees.** An MP4 can hold frames outside its *edit list* (the
+part of the track the file says to show). ffmpeg marks such a packet *discard*
+(``F=0x4`` in the listing) and its decoder drops it, so no player shows it.
+They are left out here too: RAVDESS's videos each end with one, and counting it
+made every clip one frame (33 ms) longer than what is shown.
 """
 
 from __future__ import annotations
@@ -35,6 +41,8 @@ from .ffmpeg import VideoError, last_line, run
 
 # ffmpeg writes this for a frame without a presentation timestamp.
 _NO_PTS = -0x8000000000000000
+# AV_PKT_FLAG_DISCARD: a packet the decoder drops (outside the file's edit list).
+_DISCARD = 0x4
 
 _CHANNELS_BY_LAYOUT = {
     "mono": 1, "stereo": 2, "2.1": 3, "3.0": 3, "3.0(back)": 3, "4.0": 4, "quad": 4,
@@ -95,7 +103,9 @@ def parse_framecrc(text: str) -> PacketList:
 
     Header lines (``#tb 0: 1/30000``, ``#dimensions 0: 1280x720``, ``#sar 0: 1/1``)
     describe the stream; each other line is one compressed frame:
-    ``stream, dts, pts, duration, size, checksum[, more]``.
+    ``stream, dts, pts, duration, size, checksum[, F=flags][, more]`` (the flags
+    are written only when a frame isn't a plain key frame). Frames flagged
+    *discard* are never shown, so they are left out.
     """
     time_base, width, height, sar = Fraction(1, 1), 0, 0, Fraction(1, 1)
     frames: list[tuple[int, int]] = []
@@ -111,6 +121,9 @@ def parse_framecrc(text: str) -> PacketList:
         elif line and not line.startswith("#"):
             fields = [f.strip() for f in line.split(",")]
             if len(fields) < 4:
+                continue
+            flags = next((int(f[2:], 16) for f in fields[6:] if f.startswith("F=")), 0)
+            if flags & _DISCARD:
                 continue
             dts, pts, duration = int(fields[1]), int(fields[2]), int(fields[3])
             frames.append((dts if pts == _NO_PTS else pts, duration))

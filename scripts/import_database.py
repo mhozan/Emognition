@@ -28,6 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from emognition.naming.importer import (  # noqa: E402
+    SET_ASIDE_DIR,
     ImportCancelled,
     ImportChoices,
     default_destination,
@@ -35,6 +36,7 @@ from emognition.naming.importer import (  # noqa: E402
     plan_import,
     run_import,
     scan_download,
+    set_aside_in,
 )
 
 
@@ -81,6 +83,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n{exc}", file=sys.stderr)
         return 2
     print(f"\nCopied {len(written)} files to {plan.destination}")
+    aside = set_aside_in(plan.destination)
+    if aside:
+        print(f"{len(aside)} separate sound file(s) didn't line up with their videos and were moved to "
+              f"{SET_ASIDE_DIR}/ (those stimuli play the video's own sound; see README.md): "
+              + ", ".join(aside))
     return 0
 
 
