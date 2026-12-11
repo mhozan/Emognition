@@ -155,6 +155,19 @@ def _row(*items) -> QHBoxLayout:
     return row
 
 
+def stimuli_summary(records) -> str:
+    """One line for the Stimuli tab: how many files a session can use, and why not the rest."""
+    usable = sum(1 for r in records if r.recognized)
+    unreadable = sum(1 for r in records if r.status == "UNRECOGNIZED")
+    other = len(records) - usable - unreadable
+    text = f"{usable}/{len(records)} recognized."
+    if other:
+        text += f" {other} not one of the five emotions (not used)."
+    if unreadable:
+        text += f" {unreadable} with a name that can't be read."
+    return text
+
+
 def _calibrated_dir(folder: str) -> str:
     return os.path.normpath(folder) + "_calibrated"
 
@@ -300,13 +313,11 @@ class CalibrationWindow(QWidget):
             return
         self._stim_for = folder
         _fill(self.stim_table, [
-            [r.filename, r.recording_id, r.emotion or "?", r.sex or "?",
-             "ok" if r.recognized else "UNRECOGNIZED"]
+            [r.filename, r.recording_id, r.emotion or "?", r.sex or "?", r.status]
             for r in recs
         ])
         self._show_balance(recs)
-        n_ok = sum(1 for r in recs if r.recognized)
-        self.stim_status.setText(f"{n_ok}/{len(recs)} recognized.")
+        self.stim_status.setText(stimuli_summary(recs))
 
     def _show_balance(self, recs) -> None:
         """Clips per emotion (in report-code order) and speaker sex."""

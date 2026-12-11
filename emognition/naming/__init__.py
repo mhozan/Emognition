@@ -24,7 +24,10 @@ validatable, Excel-editable, and travels with the folder.
 """
 
 from .entities import (
+    ENTITY_ORDER,
     REQUIRED_ENTITIES,
+    NameInfo,
+    describe_name,
     parse_any,
     parse_canonical,
     parse_entities,
@@ -48,7 +51,10 @@ from .manifest import (
 
 __all__ = [
     # entities
+    "ENTITY_ORDER",
     "REQUIRED_ENTITIES",
+    "NameInfo",
+    "describe_name",
     "parse_entities",
     "parse_canonical",
     "parse_any",

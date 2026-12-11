@@ -89,7 +89,9 @@ TIPS: dict[str, str] = {
         "entity of a BIDS-style name."),
     "col_emotion": "The intended emotion, read from the name (ANG/HAP/NEU/SAD/SCA, or emotion-...).",
     "col_sex": "The speaker's sex, read from the name: f, m or u (unknown).",
-    "col_status": "UNRECOGNIZED files are never played: rename them to include them.",
+    "col_status": (
+        "ok: a session can play it. UNRECOGNIZED: the name can't be read; rename the file to "
+        "include it. Not one of the five emotions: the name is fine, the clip isn't used."),
     "balance": (
         "Clips per emotion and speaker sex. Unequal counts let a response bias score above "
         "chance: always answering the commonest emotion is right as often as it occurs."),
@@ -190,14 +192,17 @@ Two schemes are understood (letter case doesn't matter):</p>
 <ul>
 <li><b>BIDS-style</b> (recommended): key-value pairs joined by "_", e.g.
 <code>speaker-01_emotion-happy_sex-f.wav</code>. Required: <code>emotion</code>
-(angry, happy, neutral, sad, scared) and <code>sex</code> (f, m, u). Optional:
-<code>speaker</code>, <code>lang</code>, <code>intensity</code>, <code>take</code>;
+(angry, happy, neutral, sad, scared; "fearful" is read as scared) and
+<code>sex</code> (f, m, u). Optional: <code>speaker</code>, <code>lang</code>,
+<code>intensity</code>, <code>sentence</code>, <code>take</code>, <code>voice</code>;
 any other key is kept.</li>
 <li><b>Legacy</b> (the MATLAB version's): <code>&lt;id&gt;_&lt;EMO&gt;_&lt;G&gt;.wav</code>
 with EMO = ANG, HAP, NEU, SAD or SCA and G = F or M, e.g. <code>01_ang_f.wav</code>.</li>
 </ul>
-<p>A file that matches neither is listed as UNRECOGNIZED and never played. Every
-recognised clip of an emotion being tested is one trial. The reports code the
+<p>A file that matches neither is listed as UNRECOGNIZED and never played. A
+well-formed name with another emotion (calm, disgust, surprised&hellip;) is listed
+as <i>not one of the five emotions</i>: nothing is wrong with it, it just isn't
+used. Every recognised clip of an emotion being tested is one trial. The reports code the
 emotions 1 Happy, 2 Scared, 3 Neutral, 4 Sad, 5 Angry, as the original did.</p>
 
 <h3>Balance</h3>

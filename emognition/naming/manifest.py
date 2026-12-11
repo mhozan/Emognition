@@ -32,7 +32,7 @@ from ..io.spreadsheet import neutralize, restore
 from .entities import (
     _EMOTION_VALUES,
     _SEX_VALUES,
-    parse_any,
+    describe_name,
     parse_canonical,
     parse_entities,
     to_canonical_filename,
@@ -40,6 +40,8 @@ from .entities import (
 
 # Entities that map onto manifest columns (everything else is carried verbatim).
 _COLUMN_ENTITIES = frozenset({"speaker", "emotion", "sex", "lang", "intensity"})
+# Entities with a fixed place in a canonical name but no column of their own.
+_NAME_ONLY_ENTITIES = ("sentence", "take", "voice")
 
 MANIFEST_COLUMNS: tuple[str, ...] = (
     "filename", "recording_id", "speaker", "emotion", "sex", "language",
@@ -59,7 +61,8 @@ DATA_DICTIONARY: dict[str, dict] = {
             "Levels": {"f": "Female", "m": "Male", "u": "Unknown"}},
     "language": {"Description": "Spoken language (e.g. en, zh)."},
     "intensity": {"Description": "Emotion intensity.",
-                  "Levels": {"low": "low", "med": "medium", "high": "high"}},
+                  "Levels": {"low": "low", "med": "medium", "high": "high",
+                             "normal": "normal", "strong": "strong"}},
     "word": {"Description": "Spoken word or sentence (transcript)."},
     "clipped": {"Description": "Peak clipping detected in the audio.", "Type": "boolean"},
     "trimmed": {"Description": "Leading/trailing silence has been trimmed.", "Type": "boolean"},
@@ -112,8 +115,21 @@ class StimulusRecord:
 
     @property
     def recognized(self) -> bool:
-        """True if emotion and sex are known (the file is usable as a stimulus)."""
-        return bool(self.emotion) and bool(self.sex)
+        """True if the file is usable as a stimulus: one of the five emotions, a known sex."""
+        return self.emotion.lower() in _EMOTION_VALUES and self.sex.lower() in _SEX_VALUES
+
+    @property
+    def status(self) -> str:
+        """Why the file is, or isn't, a stimulus -- in the experimenter's words.
+
+        A correct name with another emotion ("calm") is told apart from a name
+        that can't be read at all: the first needs no fixing.
+        """
+        if self.recognized:
+            return "ok"
+        if self.emotion and self.sex:
+            return f"not one of the five emotions ({self.emotion})"
+        return "UNRECOGNIZED"
 
     def to_row(self) -> dict[str, str]:
         loud = "" if self.loudness_lufs is None else f"{self.loudness_lufs:.2f}"
@@ -157,32 +173,33 @@ class StimulusRecord:
 
 def _record_from_filename(directory: str, name: str) -> StimulusRecord:
     """Build a record by parsing one filename (canonical or legacy)."""
-    path = os.path.join(directory, name)
-    stim = parse_any(path)
-    if stim is None:
+    info = describe_name(os.path.join(directory, name))
+    if info is None:
         return StimulusRecord(
             filename=name, include=False,
             notes="UNRECOGNIZED name; rename to <id>_<EMO>_<SEX>.wav to include.",
         )
-    entities = parse_entities(name)
-    is_canonical = parse_canonical(path) is not None
-    if "speaker" in entities:
-        speaker = entities["speaker"]
-    elif not is_canonical:
+    if "speaker" in info.entities:
+        speaker = info.entities["speaker"]
+    elif info.scheme == "legacy":
         # Legacy name: keep its prefix as the speaker id so the canonical rename
         # stays unique (e.g. "01_ang_f.wav" -> "speaker-01_emotion-angry_sex-f.wav").
-        speaker = stim.recording_id
+        speaker = info.recording_id
     else:
         speaker = ""  # canonical name that simply omits a speaker entity
-    return StimulusRecord(
+    record = StimulusRecord(
         filename=name,
-        recording_id=stim.recording_id,
+        recording_id=info.recording_id,
         speaker=speaker,
-        emotion=stim.emotion.name.lower(),
-        sex=stim.sex.tag,
-        language=entities.get("lang", ""),
-        intensity=entities.get("intensity", ""),
+        emotion=info.emotion.name.lower() if info.emotion is not None else info.emotion_word,
+        sex=info.sex.tag,
+        language=info.entities.get("lang", ""),
+        intensity=info.entities.get("intensity", ""),
     )
+    if not info.usable:      # a correct name, an emotion Emognition doesn't test
+        record.include = False
+        record.notes = f"Not one of Emognition's five emotions ({info.emotion_word})."
+    return record
 
 
 def build_manifest(directory: str, *, extensions: tuple[str, ...] = (".wav",)) -> list[StimulusRecord]:
@@ -249,11 +266,12 @@ def canonical_filename_for(record: StimulusRecord) -> str | None:
     ext = os.path.splitext(record.filename)[1] or ".wav"
     # A canonical name may carry entities the record has no column for (take-2,
     # session-b, ...): keep them, or two takes would collapse onto one name.
-    take, extra = None, {}
+    placed: dict[str, str] = {}      # sentence / take / voice: a fixed place in the name
+    extra: dict[str, str] = {}       # anything else: after the known ones, in their order
     if parse_canonical(record.filename) is not None:
         for key, value in parse_entities(record.filename).items():
-            if key == "take":
-                take = value
+            if key in _NAME_ONLY_ENTITIES:
+                placed[key] = value
             elif key not in _COLUMN_ENTITIES:
                 extra[key] = value
     return to_canonical_filename(
@@ -261,7 +279,9 @@ def canonical_filename_for(record: StimulusRecord) -> str | None:
         speaker=record.speaker or None,
         language=record.language or None,
         intensity=record.intensity or None,
-        take=take,
+        sentence=placed.get("sentence"),
+        take=placed.get("take"),
+        voice=placed.get("voice"),
         extra=extra,
         extension=ext,
     )

@@ -237,6 +237,19 @@ def test_inspect_counts_the_balance(app, calib):
     assert not calib.balance.grab().isNull()
 
 
+def test_inspect_says_why_a_clip_is_not_used(app, calib, tmp_path):
+    for name in ("speaker-01_emotion-calm_sex-f.wav", "speaker-01_emotion-sad_sex-f.wav", "notes.wav"):
+        (tmp_path / name).write_bytes(b"")
+    calib.folder.setText(str(tmp_path))
+    calib._inspect_stimuli()
+    statuses = {calib.stim_table.item(r, 0).text(): calib.stim_table.item(r, 4).text() for r in range(3)}
+    assert statuses == {"notes.wav": "UNRECOGNIZED",
+                        "speaker-01_emotion-calm_sex-f.wav": "not one of the five emotions (calm)",
+                        "speaker-01_emotion-sad_sex-f.wav": "ok"}
+    assert calib.stim_status.text() == ("1/3 recognized. 1 not one of the five emotions (not used). "
+                                        "1 with a name that can't be read.")
+
+
 # -- SPL tone ------------------------------------------------------------------------
 
 def test_tone_plays_at_the_session_volume(app, calib, monkeypatch):

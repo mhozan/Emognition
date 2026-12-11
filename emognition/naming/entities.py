@@ -13,30 +13,43 @@ A **canonical** name is a chain of ``key-value`` entities joined by ``_``::
     speaker-01_emotion-happy_sex-f_lang-en_intensity-high.wav
 
 Required entities: ``emotion`` and ``sex``. Recommended: ``speaker``. Optional:
-``lang``, ``intensity``, ``take`` (and any others, preserved verbatim).
+``lang``, ``intensity``, ``sentence``, ``take``, ``voice`` (and any others,
+preserved verbatim). The last three keep apart the recordings of a database that
+has several per speaker and emotion: which sentence, which repetition, spoken or
+sung.
 
 Emotion values are full words (happy/angry/neutral/sad/scared); the legacy
-3-letter tags (hap/ang/...) are also accepted on input. Sex is ``f``/``m``/``u``
-(or female/male/unknown). Anything that isn't a valid canonical name falls back
-to the legacy ``..._EMO_G.wav`` parser, so old corpora keep working.
+3-letter tags (hap/ang/...) are also accepted on input, and so is "fearful" (or
+"fear"), the word most databases use for scared. Sex is ``f``/``m``/``u`` (or
+female/male/unknown). Anything that isn't a valid canonical name falls back to
+the legacy ``..._EMO_G.wav`` parser, so old corpora keep working.
+
+A well-formed name whose emotion is some other word (``emotion-calm``) is not a
+mistake: the clip is simply **not one of Emognition's five emotions**.
+:func:`describe_name` tells the two apart; :func:`parse_any` returns only what a
+session can use.
 """
 
 from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass, field
 
 from ..core.emotions import Emotion, Sex, Stimulus, TAG_TO_EMOTION, TAG_TO_SEX
 from ..core.stimuli import is_hidden, parse_stimulus_filename as _parse_legacy
 
 # Entity keys we understand, in canonical filename order. Unknown keys are kept
 # (appended after these, in their original order, when a file is renamed).
-ENTITY_ORDER: tuple[str, ...] = ("speaker", "emotion", "sex", "lang", "intensity", "take")
+ENTITY_ORDER: tuple[str, ...] = (
+    "speaker", "emotion", "sex", "lang", "intensity", "sentence", "take", "voice")
 REQUIRED_ENTITIES: tuple[str, ...] = ("emotion", "sex")
 
 # emotion value -> Emotion: full words (canonical) plus the legacy 3-letter tags.
 _EMOTION_VALUES: dict[str, Emotion] = {e.name.lower(): e for e in Emotion}
 _EMOTION_VALUES.update(TAG_TO_EMOTION)  # "hap" etc. also accepted
+# What Emognition calls scared, RAVDESS calls fearful and CREMA-D fear.
+_EMOTION_VALUES.update({"fearful": Emotion.SCARED, "fear": Emotion.SCARED})
 
 # sex value -> Sex: 'f'/'m'/'u' plus full words.
 _SEX_VALUES: dict[str, Sex] = dict(TAG_TO_SEX)
@@ -59,23 +72,74 @@ def parse_entities(filename: str) -> dict[str, str]:
     return entities
 
 
-def parse_canonical(filename: str) -> Stimulus | None:
-    """Parse a canonical BIDS-style name, or ``None`` if it isn't one.
+@dataclass(frozen=True, slots=True)
+class NameInfo:
+    """What a file name says, whether or not a session can use the clip.
 
-    Requires valid ``emotion`` and ``sex`` entities. The ``recording_id`` is set
-    to the ``speaker`` value if present, else the full filename stem.
+    ``emotion`` is ``None`` when the name is well formed but its emotion is not
+    one of Emognition's five: the word is still in ``emotion_word`` ("calm"), so
+    the Calibration window can say *why* the clip isn't used instead of calling
+    a correct name "unrecognized".
+    """
+
+    scheme: str                      # "bids" or "legacy"
+    emotion: Emotion | None
+    emotion_word: str                # as written, lower case
+    sex: Sex
+    recording_id: str
+    entities: dict[str, str] = field(default_factory=dict)   # empty for a legacy name
+
+    @property
+    def usable(self) -> bool:
+        """True if a session can present the clip (one of the five emotions)."""
+        return self.emotion is not None
+
+
+def _describe_canonical(filename: str) -> NameInfo | None:
+    """A BIDS-style name's contents, or ``None`` if *filename* isn't one.
+
+    It is one when it carries an ``emotion`` entity and a valid ``sex`` entity.
     """
     entities = parse_entities(filename)
     emo_raw, sex_raw = entities.get("emotion"), entities.get("sex")
     if not emo_raw or not sex_raw:
         return None
-    emotion = _EMOTION_VALUES.get(emo_raw.lower())
     sex = _SEX_VALUES.get(sex_raw.lower())
-    if emotion is None or sex is None:
+    if sex is None:
         return None
     stem = os.path.splitext(os.path.basename(filename))[0]
-    recording_id = entities.get("speaker", stem)
-    return Stimulus(path=filename, emotion=emotion, sex=sex, recording_id=recording_id)
+    return NameInfo(
+        scheme="bids",
+        emotion=_EMOTION_VALUES.get(emo_raw.lower()),
+        emotion_word=emo_raw.lower(),
+        sex=sex,
+        recording_id=entities.get("speaker", stem),
+        entities=entities,
+    )
+
+
+def describe_name(filename: str) -> NameInfo | None:
+    """What *filename* says (BIDS-style first, then legacy), or ``None`` if neither."""
+    info = _describe_canonical(filename)
+    if info is not None:
+        return info
+    legacy = _parse_legacy(filename)
+    if legacy is None:
+        return None
+    return NameInfo(scheme="legacy", emotion=legacy.emotion, emotion_word=legacy.emotion.name.lower(),
+                    sex=legacy.sex, recording_id=legacy.recording_id)
+
+
+def parse_canonical(filename: str) -> Stimulus | None:
+    """Parse a canonical BIDS-style name, or ``None`` if it isn't one a session can use.
+
+    Requires valid ``emotion`` and ``sex`` entities. The ``recording_id`` is set
+    to the ``speaker`` value if present, else the full filename stem.
+    """
+    info = _describe_canonical(filename)
+    if info is None or info.emotion is None:
+        return None
+    return Stimulus(path=filename, emotion=info.emotion, sex=info.sex, recording_id=info.recording_id)
 
 
 def parse_any(filename: str) -> Stimulus | None:
@@ -119,14 +183,17 @@ def to_canonical_filename(
     speaker: str | None = None,
     language: str | None = None,
     intensity: str | None = None,
+    sentence: str | None = None,
     take: str | None = None,
+    voice: str | None = None,
     extra: dict[str, str] | None = None,
     extension: str = ".wav",
 ) -> str:
     """Build a canonical filename from fields (full-word emotion, f/m/u sex).
 
-    *extra* holds any other entities to keep (e.g. ``{"session": "b"}``); they
-    follow the known ones in the order given.
+    The known entities come in :data:`ENTITY_ORDER`. *extra* holds any other
+    entities to keep (e.g. ``{"session": "b"}``); they follow the known ones in
+    the order given.
     """
     parts: list[str] = []
     if speaker:
@@ -137,8 +204,12 @@ def to_canonical_filename(
         parts.append(f"lang-{entity_value(language)}")
     if intensity:
         parts.append(f"intensity-{entity_value(intensity)}")
+    if sentence:
+        parts.append(f"sentence-{entity_value(sentence)}")
     if take:
         parts.append(f"take-{entity_value(take)}")
+    if voice:
+        parts.append(f"voice-{entity_value(voice)}")
     for key, value in (extra or {}).items():
         parts.append(f"{entity_value(key)}-{entity_value(value)}")
     return "_".join(parts) + extension

@@ -18,6 +18,7 @@ from emognition.naming import (
     parse_canonical,
     read_manifest_tsv,
     scan_stimuli,
+    StimulusRecord,
     to_canonical_filename,
     validate_against_folder,
     write_data_dictionary,
@@ -217,3 +218,53 @@ def test_hidden_files_are_never_stimuli(tmp_path):
     assert [r.filename for r in build_manifest(str(tmp_path))] == kept
     assert [os.path.basename(p) for p in wav_files(str(tmp_path))] == kept
     assert validate_against_folder(build_manifest(str(tmp_path)), str(tmp_path)) == ([], [])
+
+
+# --- names for audiovisual stimuli and imported databases ---------------------------
+
+def test_a_video_is_named_as_its_sound_would_be():
+    from emognition.core.stimuli import is_audio_name, is_media_name, is_video_name
+
+    for name in ("01_ang_f.mp4", "01_ANG_F.MOV", "subjectA_take2_hap_m.mkv"):
+        stim = parse_any(name)
+        assert stim is not None and is_video_name(name) and not is_audio_name(name)
+    assert parse_any("01_ang_f.mp4").recording_id == "01"
+    assert parse_any("speaker-01_emotion-angry_sex-m.mp4").emotion is Emotion.ANGRY
+    assert parse_any("01_ang_f.txt") is None                 # not a stimulus file at all
+    assert is_audio_name("a.WAV") and is_media_name("a.flv") and not is_media_name("a.csv")
+
+
+def test_fearful_is_scared_and_other_emotions_are_named_not_unrecognized(tmp_path):
+    from emognition.naming import describe_name
+
+    assert parse_any("speaker-01_emotion-fearful_sex-f.wav").emotion is Emotion.SCARED
+    assert parse_any("emotion-fear_sex-m.wav").emotion is Emotion.SCARED
+    calm = describe_name("speaker-01_emotion-calm_sex-f.wav")
+    assert calm is not None and not calm.usable and calm.emotion_word == "calm"
+    assert parse_any("speaker-01_emotion-calm_sex-f.wav") is None       # never a trial
+    assert describe_name("01_hap_m.wav").scheme == "legacy"
+    assert describe_name("notes.wav") is None
+
+    _touch(tmp_path, "speaker-01_emotion-calm_sex-f.wav", "speaker-01_emotion-sad_sex-f.wav", "notes.wav")
+    by_name = {r.filename: r for r in build_manifest(str(tmp_path))}
+    assert by_name["speaker-01_emotion-sad_sex-f.wav"].status == "ok"
+    calm_row = by_name["speaker-01_emotion-calm_sex-f.wav"]
+    assert calm_row.status == "not one of the five emotions (calm)"
+    assert not calm_row.recognized and not calm_row.include and "calm" in calm_row.notes
+    assert by_name["notes.wav"].status == "UNRECOGNIZED"
+    # ...and a rename leaves a clip it can't use alone.
+    assert canonical_rename_plan(build_manifest(str(tmp_path))) == []
+
+
+def test_sentence_take_and_voice_have_a_fixed_place_in_the_name():
+    name = to_canonical_filename(Emotion.ANGRY, Sex.MALE, speaker="01", intensity="normal",
+                                 sentence="1", take="1", extension=".mp4")
+    assert name == "speaker-01_emotion-angry_sex-m_intensity-normal_sentence-1_take-1.mp4"
+    sung = to_canonical_filename(Emotion.SAD, Sex.FEMALE, speaker="02", sentence="2", take="1",
+                                 voice="song", extra={"session": "b"})
+    assert sung == "speaker-02_emotion-sad_sex-f_sentence-2_take-1_voice-song_session-b.wav"
+    # A name written in another order is put in this one, keeping every part.
+    rec = StimulusRecord(filename="voice-song_take-1_sentence-2_emotion-sad_sex-f_speaker-02.wav",
+                         speaker="02", emotion="sad", sex="f")
+    assert canonical_rename_plan([rec]) == [
+        (rec.filename, "speaker-02_emotion-sad_sex-f_sentence-2_take-1_voice-song.wav")]
