@@ -24,6 +24,11 @@ and homage.
 | ![Experimenter setup panel](docs/screenshots/setup.png) | ![Experiment response screen](docs/screenshots/experiment.png) | ![Live monitor during a session](docs/screenshots/monitor.png) |
 | Configure participant, stimulus folder, mode, and emotions before each session. | Participant hears a clip, then clicks the perceived emotion. Buttons activate after the clip ends. | Accuracy and reaction time update trial-by-trial on the experimenter's screen. |
 
+| Audiovisual trial |
+|:---:|
+| ![An audiovisual trial: a talker's face beside the five emotion buttons](docs/screenshots/experiment_av.png) |
+| With audiovisual stimuli the talker's face and voice play together, in step. (A bundled [RAVDESS](https://zenodo.org/records/1188976) sample, CC BY-NC-SA 4.0.) |
+
 <details>
 <summary><strong>Calibration window (4 tabs)</strong></summary>
 

@@ -22,6 +22,9 @@ Song (RAVDESS)** by Steven R. Livingstone and Frank A. Russo.
   byte-for-byte copies; all files were renamed to Emognition's names.
   `assets/audiovisual/README.md` gives the details, and `stimuli.tsv` each
   file's original name.
+- **Also in the documentation:** `docs/screenshots/experiment_av.png` and
+  `docs/screenshots/calibration_clips.png` show frames of these clips, under
+  the same licence.
 - **Cite:** Livingstone SR, Russo FA (2018). The Ryerson Audio-Visual Database
   of Emotional Speech and Song (RAVDESS): A dynamic, multimodal set of facial
   and vocal expressions in North American English. *PLoS ONE* 13(5): e0196391.
