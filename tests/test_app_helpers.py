@@ -171,15 +171,16 @@ def test_a_missing_or_empty_stimulus_folder_is_a_message_not_a_traceback(tmp_pat
     with pytest.raises(ValueError, match="Cannot read the stimulus folder"):
         app._find_stimuli(str(tmp_path / "moved-away"))
     (tmp_path / "notes.txt").write_text("no clips here")
-    with pytest.raises(ValueError, match="No audio stimuli found"):
+    with pytest.raises(ValueError, match="No stimuli found"):
         app._find_stimuli(str(tmp_path))
     (tmp_path / "01_hap_f.wav").write_bytes(b"")
     assert [s.filename for s in app._find_stimuli(str(tmp_path))] == ["01_hap_f.wav"]
 
 
-def test_a_session_still_presents_sound_files_only(tmp_path):
-    """Until the session can play a video: the sound file plays, the picture is ignored."""
+def test_a_folder_gives_every_stimulus_with_its_video(tmp_path):
+    """A pair is one stimulus (sound file + video); a lone video carries its own sound."""
     for name in ("01_hap_f.wav", "01_hap_f.mp4", "02_sad_m.mp4"):
         (tmp_path / name).write_bytes(b"")
     stimuli = app._find_stimuli(str(tmp_path))
-    assert [(s.filename, s.video) for s in stimuli] == [("01_hap_f.wav", "")]
+    assert [(s.filename, s.video_filename) for s in stimuli] == [
+        ("01_hap_f.wav", "01_hap_f.mp4"), ("02_sad_m.mp4", "02_sad_m.mp4")]

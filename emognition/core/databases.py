@@ -22,6 +22,8 @@ databases, apart from ten RAVDESS sample clips.
 
 from __future__ import annotations
 
+import json
+import os
 from dataclasses import dataclass
 
 DISCLAIMER = (
@@ -263,6 +265,39 @@ def database(key: str) -> StimulusDatabase:
         if db.key == key:
             return db
     raise KeyError(key)
+
+
+DESCRIPTION_FILE = "dataset_description.json"
+
+
+def read_dataset_description(folder: str) -> dict:
+    """A stimulus folder's ``dataset_description.json`` (BIDS's fields), or ``{}``.
+
+    The importer writes one beside every imported copy, calibration copies it
+    along, and the bundled samples carry one: it is how a session's reports can
+    say where their stimuli came from. A missing or unreadable file is simply no
+    description -- it never stops a session.
+    """
+    try:
+        with open(os.path.join(folder, DESCRIPTION_FILE), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def source_line(description: dict) -> str:
+    """One line for the reports: name, licence and the first link (or DOI), e.g.
+
+    ``RAVDESS (renamed for Emognition) · CC-BY-NC-SA-4.0 · https://doi.org/...``
+    """
+    name = str(description.get("Name", "")).strip()
+    if not name:
+        return ""
+    links = description.get("ReferencesAndLinks") or []
+    link = next((str(x) for x in links if "doi.org" in str(x)), str(links[0]) if links else "")
+    parts = [name, str(description.get("License", "")).strip(), link.strip()]
+    return " · ".join(p for p in parts if p)
 
 
 def databases_markdown() -> str:

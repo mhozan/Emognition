@@ -46,9 +46,20 @@ def _trial(name="spk1_hap_f.wav", emotion=Emotion.HAPPY, responded=Emotion.HAPPY
     _trial(n_pauses=2),                                    # paused twice, replayed each time
     Response(Stimulus("/c/x_sad_f.wav", Emotion.SAD, Sex.FEMALE), Emotion.ANGRY, 1.5, 0.6,
              choices=(Emotion.ANGRY, Emotion.HAPPY, Emotion.SAD)),   # retried until correct
+    Response(Stimulus("/c/x_sad_f.wav", Emotion.SAD, Sex.FEMALE, video="/c/x_sad_f.mp4"),
+             Emotion.SAD, 1.5, 0.6, modality="av", video_late_start_ms=0.412),   # with its picture
+    Response(Stimulus("/c/y_hap_m.mp4", Emotion.HAPPY, Sex.MALE, video="/c/y_hap_m.mp4"),
+             Emotion.HAPPY, 1.1, 0.2, modality="video", video_late_start_ms=None),
 ])
 def test_records_round_trip_exactly(response):
     assert response_from_record(response_to_record(response)) == response
+
+
+def test_a_version_1_trial_reads_as_sound_only():
+    old = {"file": "/c/a_hap_f.wav", "emotion": 1, "sex": "f", "responded": 1,
+           "rt_onset": 1.5, "rt_offset": 0.5}
+    back = response_from_record(old)
+    assert (back.stimulus.video, back.modality, back.video_late_start_ms) == ("", "audio", None)
 
 
 def test_log_keeps_header_and_trials_and_skips_a_torn_last_line(tmp_path):
@@ -162,3 +173,18 @@ def test_resumed_trials_are_found_again_even_if_the_app_moved(tmp_path):
     assert trials[1].path == str(clips / "spk2_sad_m.wav")
     with pytest.raises(ValueError, match="gone_ang_f.wav"):
         app._stimuli_from_paths(["/old/gone_ang_f.wav"], str(clips))
+
+
+def test_resumed_trials_get_their_videos_back(tmp_path):
+    clips = tmp_path / "clips"
+    clips.mkdir()
+    for name in ("spk1_hap_f.wav", "spk1_hap_f.mp4", "spk2_sad_m.mp4"):
+        (clips / name).write_bytes(b"")
+    trials = app._stimuli_from_paths(
+        [str(clips / "spk1_hap_f.wav"), "/old/spk2_sad_m.mp4"], str(clips),
+        ["/old/spk1_hap_f.mp4", str(clips / "spk2_sad_m.mp4")])
+    assert [(t.filename, t.video) for t in trials] == [
+        ("spk1_hap_f.wav", str(clips / "spk1_hap_f.mp4")), ("spk2_sad_m.mp4", str(clips / "spk2_sad_m.mp4"))]
+    (clips / "spk1_hap_f.mp4").unlink()
+    with pytest.raises(ValueError, match="video missing or renamed: .*spk1_hap_f.mp4"):
+        app._stimuli_from_paths([str(clips / "spk1_hap_f.wav")], str(clips), [str(clips / "spk1_hap_f.mp4")])

@@ -52,7 +52,9 @@ class SessionInfo:
     participant: str = ""
     experimenter: str = ""
     mode: str = "Test"
-    audio_folder: str = ""
+    audio_folder: str = ""      # the stimulus folder (the name is kept for callers)
+    presentation: str = "Sound only"   # or "Sound and picture", "Picture only" (core/playback.py)
+    stimulus_source: str = ""   # from the folder's dataset_description.json, if any
     background: str = ""        # e.g. "Calm gradient" or "Slideshow: 6 pictures, ..."
     started_at: datetime | None = None    # when Begin was pressed (as in pb_beginner.m)
     finished_at: datetime | None = None
@@ -129,7 +131,9 @@ def info_rows(info: SessionInfo, rt_kind: str) -> list[tuple[str, str]]:
         ("Participant", info.participant),
         ("Experimenter", info.experimenter),
         ("Mode", info.mode),
-        ("Audio folder", info.audio_folder),
+        ("Presentation", info.presentation),
+        ("Stimulus folder", info.audio_folder),
+        *([("Stimulus source", info.stimulus_source)] if info.stimulus_source else []),
         ("Background", info.background),
         ("Started", fmt_datetime(info.started_at)),
         ("Finished", fmt_datetime(info.finished_at)),

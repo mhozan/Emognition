@@ -36,7 +36,10 @@ def test_fmt_duration_uses_matlab_style_hh_mm_ss():
 
 def test_info_rows_order_and_content():
     rows = dict(info_rows(_INFO, "offset"))
-    assert list(rows)[:5] == ["Participant", "Experimenter", "Mode", "Audio folder", "Background"]
+    assert list(rows)[:6] == ["Participant", "Experimenter", "Mode", "Presentation", "Stimulus folder",
+                              "Background"]
+    assert rows["Presentation"] == "Sound only"          # every session before pictures
+    assert "Stimulus source" not in rows                 # shown only when the folder says
     assert rows["Background"].startswith("Slideshow")
     assert rows["Duration"] == "01:02:05" and rows["Reaction-time basis"] == "offset"
     assert rows["Seed"] == "42" and rows["Notes"] == "pilot"
@@ -51,3 +54,17 @@ def test_html_and_excel_show_the_same_details(tmp_path):
     for label, value in info_rows(_INFO, "offset"):
         assert label in html and value in html
         assert excel[label] == value
+
+
+def test_a_stimulus_source_is_quoted_in_every_format(tmp_path):
+    from dataclasses import replace
+
+    info = replace(_INFO, presentation="Sound and picture",
+                   stimulus_source="RAVDESS (renamed for Emognition) · CC-BY-NC-SA-4.0 · "
+                                   "https://doi.org/10.5281/zenodo.1188976")
+    rows = info_rows(info, "offset")
+    assert [label for label, _ in rows][3:7] == ["Presentation", "Stimulus folder", "Stimulus source",
+                                                 "Background"]
+    assert "zenodo.1188976" in render_html_report(_responses(), info=info)
+    ws = load_workbook(write_excel_report(_responses(), str(tmp_path / "r.xlsx"), info=info))["Session Info"]
+    assert any("zenodo.1188976" in str(ws.cell(row=r, column=2).value) for r in range(1, ws.max_row + 1))

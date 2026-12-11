@@ -169,6 +169,15 @@ def _timing_rows(seed: int, timing: dict) -> dict[str, str]:
     latency = timing.get("audio_predicted_latency_ms")
     if latency is not None:
         rows["Audio latency (predicted)"] = f"{latency:.1f} ms"
+    video = timing.get("video") or {}
+    if video.get("playbacks"):
+        mean, worst = video.get("late_start_ms_mean"), video.get("late_start_ms_max")
+        if mean is not None:
+            rows["Video start"] = f"{mean:.1f} ms late on average, {worst:.1f} ms at most"
+        rows["Video frames skipped"] = (f"{video.get('skipped_frames', 0)} "
+                                        f"({video.get('late_refreshes', 0)} late refreshes)")
+        if video.get("av_offset_ms"):
+            rows["Sound after picture"] = f"{video['av_offset_ms']:+.1f} ms (set)"
     return rows
 
 
@@ -254,31 +263,42 @@ def _apply_saved_settings(args: argparse.Namespace, saved: dict) -> None:
             setattr(args, key, value)
 
 
-def _stimuli_from_paths(paths: list[str], audio_folder: str):
+def _stimuli_from_paths(paths: list[str], folder: str, videos: list[str] | None = None):
     """The interrupted session's trial order, re-parsed from its saved file paths.
 
-    A clip that's no longer at its saved path (the app was moved or updated in
-    between) is looked up by name in *audio_folder*: the name is what says which
-    emotion and voice it is.
+    A file that's no longer at its saved path (the app was moved or updated in
+    between) is looked up by name in *folder*: the name is what says which
+    emotion and voice it is. *videos* (one per trial, "" for none) gives each
+    trial its picture back.
 
     Raises:
-        ValueError: naming a clip that can't be found either way.
+        ValueError: naming a file that can't be found either way.
     """
+    from dataclasses import replace
+
     from .naming import parse_any
 
+    def found(path: str) -> str:
+        return path if os.path.exists(path) else os.path.join(folder, os.path.basename(path))
+
     stimuli = []
-    for path in paths:
-        if not os.path.exists(path):
-            path = os.path.join(audio_folder, os.path.basename(path))
+    for path, video in zip(paths, videos or [""] * len(paths)):
+        path = found(path)
         stim = parse_any(path) if os.path.exists(path) else None
         if stim is None:
             raise ValueError(f"Cannot resume: stimulus missing or renamed: {path}")
+        if video:
+            video = found(video)
+            if not os.path.exists(video):
+                raise ValueError(f"Cannot resume: video missing or renamed: {video}")
+            stim = replace(stim, video=video)
         stimuli.append(stim)
     return stimuli
 
 
 def _find_stimuli(folder: str):
-    """Every stimulus in *folder* (canonical BIDS-style AND legacy names).
+    """Every stimulus in *folder* (canonical BIDS-style AND legacy names; sound files,
+    videos, or both paired by name).
 
     Raises:
         ValueError: with a message for the experimenter, when the folder can't
@@ -286,22 +306,49 @@ def _find_stimuli(folder: str):
             It used to be an uncaught ``FileNotFoundError``: a traceback in the
             log where the experimenter needed one plain sentence.
     """
-    from dataclasses import replace
-
-    from .core.stimuli import is_audio_name
     from .naming import scan_stimuli
 
     try:
         stimuli = scan_stimuli(folder)   # accepts canonical (BIDS) AND legacy names
     except OSError as exc:
         raise ValueError(f"Cannot read the stimulus folder {folder}: {exc.strerror or exc}") from exc
-    # A session presents sound files only for now: a stimulus's picture isn't shown
-    # yet, and one whose sound is inside its video can't be played. (Lifted when
-    # the session learns to play a video.)
-    stimuli = [replace(s, video="") for s in stimuli if is_audio_name(s.path)]
     if not stimuli:
-        raise ValueError(f"No audio stimuli found in {folder}.")
+        raise ValueError(f"No stimuli found in {folder}.")
     return stimuli
+
+
+def _plan_playbacks(trials, modality, folder: str, workdir: str, saved: list[dict] | None = None):
+    """What each trial plays (``None``: sound files only, exactly as always).
+
+    Decided before the window opens (emognition/playlist.py): sound tracks are
+    written out of videos into *workdir*, and a separate sound file is placed in
+    its video with the folder's calibration record. On a resume, *saved* (the
+    log's media, one per trial) must still match: a video replaced or
+    re-calibrated in between would make the two halves of one session differ.
+
+    Raises:
+        ValueError: naming the stimuli that can't be presented, or that changed.
+    """
+    from .audio.preprocess import read_calibration
+    from .playlist import PlaylistProblem, plan_playlist, same_media
+
+    try:
+        playbacks = plan_playlist(trials, modality, workdir=workdir, records=read_calibration(folder))
+    except PlaylistProblem as exc:
+        raise ValueError(str(exc)) from exc
+    if saved is not None and playbacks is not None:
+        for stim, before, now in zip(trials, saved, playbacks):
+            if not same_media(before, now):
+                raise ValueError(f"Cannot resume: {stim.filename} would not be played as it was when "
+                                 "the session started (its video or its calibration changed).")
+    return playbacks
+
+
+def _presentation_label(modality, left_out: dict[str, int]) -> str:
+    """"Sound and picture", plus what was left out: the reports' Presentation row."""
+    if not left_out:
+        return modality.label
+    return modality.label + " (left out: " + ", ".join(f"{n} with {why}" for why, n in left_out.items()) + ")"
 
 
 def _open_session_log(path: str, header: dict | None):
@@ -327,8 +374,13 @@ def _run_session(args: argparse.Namespace) -> int:
     ``--resume <that file>`` an interrupted session carries on with the same
     trial order and settings, and its reports cover all of its trials.
 
-    Exit codes: 0 done; 1 can't run here (no clips, nowhere to save, or audio
-    that would crash -- see runtime.ptb_audio_problem); 2 a bad setting;
+    Each trial's playback -- sound only, or a video with its sound -- is settled
+    before the window opens (emognition/playlist.py), so a stimulus that can't
+    be presented stops the session before the participant sits down.
+
+    Exit codes: 0 done; 1 can't run here (no stimuli, one that can't be
+    presented, nowhere to save, or audio that would crash -- see
+    runtime.ptb_audio_problem); 2 a bad setting;
     3 the session ran but a report format could not be written (see stderr --
     the CSV is written first, so the raw data is normally still safe).
     """
@@ -361,23 +413,39 @@ def _run_session(args: argparse.Namespace) -> int:
 
     from .core import SessionMode, build_trial_list
     from .core.backgrounds import resolve_background
+    from .core.playback import Modality
     from .io.autosave import PARTIAL_SUFFIX
+    from .playlist import media_record, presentable, resolve_modality
     from .ui.assets import Caption, audio_dir, background_folders, default_save_dir
     from .ui.experiment_window import ExperimentAborted, TestExperiment
 
-    audio_folder = args.audio_dir or audio_dir()
+    stimulus_folder = args.audio_dir or audio_dir()
+    saved_media: list[dict] | None = None
     if resume_header:
         seed = int(resume_header["random_seed"])
+        # A version-1 log (before pictures) was sound only, and has no media.
+        modality = Modality(resume_header.get("modality", "audio"))
+        left_out = dict(resume_header.get("stimuli_left_out", {}))
+        saved_media = resume_header.get("media")
         try:
-            trials = _stimuli_from_paths(resume_header["trial_order"], audio_folder)
+            trials = _stimuli_from_paths(resume_header["trial_order"], stimulus_folder,
+                                         [m.get("video", "") for m in saved_media] if saved_media else None)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
             return 1
     else:
         try:
-            stimuli = _find_stimuli(audio_folder)
+            stimuli = _find_stimuli(stimulus_folder)
         except ValueError as exc:
             print(str(exc), file=sys.stderr)
+            return 1
+        # Stimuli that can't be presented this way (no video, for a picture) are
+        # left out BEFORE the order is drawn, so the seed still reproduces it.
+        modality = resolve_modality(args.modality, stimuli)
+        stimuli, left_out = presentable(stimuli, modality)
+        if not stimuli:
+            print(f"No stimulus in {stimulus_folder} has a video, so none can be presented "
+                  f"as {modality.label.lower()}.", file=sys.stderr)
             return 1
         # One recorded seed drives every random choice, so a session's order can be
         # reproduced exactly (--seed) -- the original never seeded its RNG at all,
@@ -391,7 +459,7 @@ def _run_session(args: argparse.Namespace) -> int:
             return 2
     if not trials:
         chosen = ", ".join(e.label for e in emotions) if emotions else "the selected emotions"
-        print(f"No clips in {audio_folder} match {chosen}; nothing to present.", file=sys.stderr)
+        print(f"No stimuli in {stimulus_folder} match {chosen}; nothing to present.", file=sys.stderr)
         return 1
     remaining = trials[len(done):]
     try:
@@ -409,6 +477,19 @@ def _run_session(args: argparse.Namespace) -> int:
     except OSError as exc:
         print(f"Cannot save reports in {save_dir}: {exc}", file=sys.stderr)
         return 1
+    # What each trial plays, settled with the window still shut: a pair that is
+    # out of step, or a video ffmpeg can't read, stops here -- not at trial 7.
+    workdir = tempfile.TemporaryDirectory(prefix="emognition-")   # sound tracks out of videos
+    playbacks = None
+    if remaining:
+        try:
+            playbacks = _plan_playbacks(remaining, modality, stimulus_folder, workdir.name,
+                                        saved_media[len(done):] if saved_media else None)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            workdir.cleanup()
+            return 1
+    media = [*(saved_media or [])[:len(done)], *(media_record(p) for p in playbacks or [])] or None
 
     mode = SessionMode(args.mode)
     launched = datetime.now()
@@ -469,16 +550,19 @@ def _run_session(args: argparse.Namespace) -> int:
             next_button=args.next_button,
             stars_every=args.stars_every,
             break_every=args.break_every,
+            modality=modality,
+            av_offset=args.av_offset_ms / 1000.0,
         )
         experiment.on_status = _emit             # "paused" / "resumed" -> the monitor
         # A resumed session tells the monitor what's already done, so its trial
         # counter and running accuracy carry on instead of restarting at zero.
         _emit({"status": "start", "total": len(trials), "mode": args.mode,
+               "modality": modality.value,
                "participant": args.participant, "done": len(done),
                "n_correct": sum(1 for r in done if r.is_correct),
                "n_answered": sum(1 for r in done if r.answered)})
         try:
-            experiment.prepare(remaining)        # audio stream, pictures, GPU warm-up
+            experiment.prepare(remaining, playbacks)   # audio stream, pictures, GPU warm-up
             if args.no_begin:
                 begun_at = datetime.now()
             else:
@@ -498,11 +582,14 @@ def _run_session(args: argparse.Namespace) -> int:
                         "base": base,
                         "random_seed": seed,
                         "settings": dict(vars(args)),
-                        "audio_folder": audio_folder,
+                        "audio_folder": stimulus_folder,
                         # Absolute, so a resume started from another folder finds them.
                         "trial_order": [os.path.abspath(t.path) for t in trials],
+                        "modality": modality.value,
+                        "stimuli_left_out": left_out,
+                        "media": media,      # per trial: the video and its stretch (None: sound files)
                     })
-            new_responses = experiment.run(remaining, on_trial=_on_trial)
+            new_responses = experiment.run(remaining, on_trial=_on_trial, playback=playbacks)
         except ExperimentAborted as abort:
             new_responses, aborted = getattr(abort, "partial", []), True
         finally:
@@ -511,6 +598,7 @@ def _run_session(args: argparse.Namespace) -> int:
             win.close()
             if log is not None:
                 log.close()
+    workdir.cleanup()                           # the sound tracks written out of videos
     responses = [*done, *new_responses]
     finished_at = datetime.now()
     n_correct = sum(1 for r in responses if r.is_correct)
@@ -529,6 +617,7 @@ def _run_session(args: argparse.Namespace) -> int:
 
     # Report writers (openpyxl, fpdf2, matplotlib: ~0.5 s of imports) load only
     # now, after the window has closed, instead of delaying the window opening.
+    from .core.databases import read_dataset_description, source_line
     from .io import open_path
     from .reports import SessionInfo
     from .reports.sidecar import environment_info
@@ -540,11 +629,16 @@ def _run_session(args: argparse.Namespace) -> int:
         started = begun_at or launched          # the session starts when Begin is pressed
         base = _report_base(save_dir, args.participant, started)
     label = mode.label + (" (resumed)" if resume_header else "") + (" (aborted)" if aborted else "")
+    # Where the stimuli came from travels with the folder (dataset_description.json,
+    # written by the importer): the reports quote it, so the citation isn't lost.
+    description = read_dataset_description(stimulus_folder)
     info = SessionInfo(
         participant=args.participant,
         experimenter=args.experimenter,
         mode=label,
-        audio_folder=audio_folder,
+        audio_folder=stimulus_folder,
+        presentation=_presentation_label(modality, left_out),
+        stimulus_source=source_line(description),
         background=plan.describe(),
         started_at=started, finished_at=finished_at,
         app_version=__version__,
@@ -564,8 +658,14 @@ def _run_session(args: argparse.Namespace) -> int:
         "finished_at": finished_at,
         "random_seed": seed,
         "settings": dict(vars(args)),
-        "audio_folder": audio_folder,
+        "audio_folder": stimulus_folder,          # the stimulus folder (the key keeps its name)
         "trial_order": [t.filename for t in trials],
+        "modality": modality.value,
+        "modality_requested": args.modality,
+        "stimuli_left_out": left_out,
+        "media": media,
+        "av_offset_ms": args.av_offset_ms,
+        "stimulus_source": description,
         "n_trials_planned": len(trials),
         "n_responses": len(responses),
         "n_answered": n_answered,
@@ -777,6 +877,14 @@ def _non_negative_int(text: str) -> int:
     return value
 
 
+def _av_offset_ms(text: str) -> float:
+    """argparse type: an offset in ms, within one second either way."""
+    value = float(text)
+    if not -1000.0 <= value <= 1000.0:
+        raise argparse.ArgumentTypeError(f"must be between -1000 and 1000 ms, not {value:g}")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The ``emognition`` command line (also used by tests to check ``to_argv()``)."""
     from .config import DEFAULT_PARTICIPANT
@@ -804,8 +912,18 @@ def build_parser() -> argparse.ArgumentParser:
                              "the setup window fills in the next free one)")
     parser.add_argument("--experimenter", default="APPstaff",
                         help="experimenter name (default: APPstaff)")
-    parser.add_argument("--audio-dir", default=None,
-                        help="folder of stimulus .wav files (default: bundled clips)")
+    parser.add_argument("--stimulus-dir", "--audio-dir", dest="audio_dir", default=None,
+                        metavar="FOLDER",
+                        help="folder of stimuli: sound files, videos, or both paired by name "
+                             "(default: the bundled clips; --audio-dir is the old name)")
+    parser.add_argument("--modality", choices=["auto", "audio", "av", "video"], default="auto",
+                        help="how stimuli are presented: auto (default: sound and picture when "
+                             "the folder has videos, else sound only), audio (sound only), av "
+                             "(sound and picture) or video (picture only); stimuli that can't "
+                             "be presented that way are left out and counted")
+    parser.add_argument("--av-offset-ms", type=_av_offset_ms, default=0.0, metavar="MS",
+                        help="start the sound MS ms after a video's first frame is sent, to "
+                             "make up for a display's own lag if you measured it (default 0)")
     parser.add_argument("--emotions", default=None,
                         help="comma-separated emotion tags to test, e.g. hap,sad,ang "
                              "(default: all five)")

@@ -140,7 +140,9 @@ class ExperimentSettings:
 
     participant: str = DEFAULT_PARTICIPANT
     experimenter: str = "APPstaff"
-    audio_dir: str = ""          # "" -> use the bundled stimuli
+    # The stimulus folder ("" -> the bundled clips). Still called audio_dir in
+    # saved settings, so older settings files keep working.
+    audio_dir: str = ""
     save_dir: str = ""           # "" -> default (./save_location)
     caption: str = "none"        # none | english | mandarin | spanish
     fullscreen: bool = True      # the participant window covers the screen
@@ -172,6 +174,12 @@ class ExperimentSettings:
     break_every: int = 0
     # Ordering: at most N clips of one emotion in a row (0 = no limit).
     max_run: int = 0
+    # How stimuli are presented: "auto" (sound and picture when the folder has
+    # videos, else sound only) | "audio" | "av" | "video" (see core/playback.py).
+    modality: str = "auto"
+    # A measured display lag, ms: the sound starts this much after the first
+    # frame is sent (0 = together; see --av-offset-ms).
+    av_offset_ms: float = 0.0
 
     @property
     def background_spec(self) -> str:
@@ -195,7 +203,7 @@ class ExperimentSettings:
             "--caption", self.caption,
         ]
         if self.audio_dir:
-            argv.append(f"--audio-dir={self.audio_dir}")
+            argv.append(f"--stimulus-dir={self.audio_dir}")
         if self.save_dir:
             argv.append(f"--save-dir={self.save_dir}")
         if self.fullscreen:
@@ -235,6 +243,10 @@ class ExperimentSettings:
             argv += ["--break-every", str(self.break_every)]
         if self.max_run > 0:
             argv += ["--max-run", str(self.max_run)]
+        if self.modality != "auto":
+            argv += ["--modality", self.modality]
+        if self.av_offset_ms:
+            argv.append(f"--av-offset-ms={self.av_offset_ms:g}")
         return argv
 
     def save(self, path: str) -> str:

@@ -49,6 +49,9 @@ _TRIAL_FIELDS = [
     "attempts",        # answers given (more than 1 = practice's retries)
     "choices",         # every answer in order when retried, e.g. "Sad > Happy"
     "rt_speech_offset_s",  # RT from the detected end of speech, not of the file
+    "video_file",      # the video shown ("" = sound only)
+    "modality",        # audio | av | video
+    "video_late_start_ms",  # how late the first frame came (blank without a picture)
 ]
 
 _SUMMARY_FIELDS = [
@@ -107,6 +110,9 @@ def write_trials_csv(
                 "attempts": r.n_attempts,
                 "choices": " > ".join(e.label for e in r.choices),
                 "rt_speech_offset_s": _round(r.rt_speech_offset, 4),
+                "video_file": neutralize(r.stimulus.video_filename),
+                "modality": r.modality,
+                "video_late_start_ms": _round(r.video_late_start_ms, 3),
             })
     return path
 

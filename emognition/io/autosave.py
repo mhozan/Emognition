@@ -33,7 +33,9 @@ from ..core.responses import Response
 
 PARTIAL_SUFFIX = ".partial.jsonl"
 LOG_FORMAT = "emognition-session-log"
-LOG_VERSION = 1
+# 2: each trial records its video, how it was presented and when its picture
+# started; the header its modality and media. A version-1 log reads as sound only.
+LOG_VERSION = 2
 
 
 def _jsonable(value: object) -> str:
@@ -55,13 +57,17 @@ def response_to_record(r: Response) -> dict:
         "background": r.background,
         "n_pauses": r.n_pauses,
         "choices": [int(e) for e in r.choices],
+        "video": r.stimulus.video,
+        "modality": r.modality,
+        "video_late_start_ms": r.video_late_start_ms,
     }
 
 
 def response_from_record(d: dict) -> Response:
     """Inverse of :func:`response_to_record`."""
     stim = Stimulus(path=d["file"], emotion=Emotion(d["emotion"]),
-                    sex=TAG_TO_SEX[d["sex"]], recording_id=d.get("recording_id", ""))
+                    sex=TAG_TO_SEX[d["sex"]], recording_id=d.get("recording_id", ""),
+                    video=d.get("video") or "")
     responded = d.get("responded")
     return Response(
         stimulus=stim,
@@ -72,6 +78,8 @@ def response_from_record(d: dict) -> Response:
         background=d.get("background", ""),
         n_pauses=int(d.get("n_pauses", 0)),
         choices=tuple(Emotion(c) for c in d.get("choices", ())),
+        modality=d.get("modality") or "audio",
+        video_late_start_ms=d.get("video_late_start_ms"),
     )
 
 
