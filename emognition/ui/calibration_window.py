@@ -533,23 +533,17 @@ class CalibrationWindow(QWidget):
         # level, the silence before the speech, the silence after it.
         self.equalise = QCheckBox("Equalise")
         self.equalise.setToolTip(TIPS["equalise"])
+        # The two trims are set separately: each has its tick and its own margin.
         trim_label = QLabel("Trim silence")
-        self.trim_before = QCheckBox("before")
+        self.trim_before = QCheckBox("before the speech, keep")
         self.trim_before.setToolTip(TIPS["trim_before"])
-        self.trim_after = QCheckBox("after the speech,")
+        self.pad_before = self._pad_box(TIPS["pad_before"])
+        self.trim_after = QCheckBox("after it, keep")
         self.trim_after.setToolTip(TIPS["trim_after"])
-        keep_label = QLabel("keep")
-        self.pad = QSpinBox()
-        self.pad.setRange(0, 1000)
-        self.pad.setSingleStep(10)
-        self.pad.setSuffix(" ms")
-        self.pad.setValue(round(DEFAULT_PAD_S * 1000))
-        for widget in (keep_label, self.pad):
-            widget.setToolTip(TIPS["pad"])
+        self.pad_after = self._pad_box(TIPS["pad_after"])
         for box in (self.equalise, self.trim_before, self.trim_after):
             box.setChecked(True)
             box.toggled.connect(self._on_adjustments_changed)
-        self.pad.valueChanged.connect(self._on_adjustments_changed)
         preview = self._button("Preview", TIPS["preview"])
         preview.clicked.connect(lambda: self._preview_loudness())
         self.apply_btn = self._button("Apply", TIPS["apply"])
@@ -571,13 +565,13 @@ class CalibrationWindow(QWidget):
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(self.strip)
         split.addWidget(self.loud_table)
-        split.setSizes([400, 260])
+        split.setSizes([400, 220])
         split.setChildrenCollapsible(False)
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(_row(self.equalise, self.method, 20, trim_label, self.trim_before, self.trim_after,
-                              keep_label, self.pad))
+        layout.addLayout(_row(self.equalise, self.method))
+        layout.addLayout(_row(trim_label, self.trim_before, self.pad_before, 16, self.trim_after, self.pad_after))
         layout.addLayout(_row(preview, self.apply_btn, self.cancel_apply, 12, self.use_calibrated_sessions,
                               self.use_calibrated))
         layout.addWidget(self.loud_status)
@@ -627,22 +621,35 @@ class CalibrationWindow(QWidget):
         if self.isVisible() and self.tabs.currentIndex() == 2:
             self._preview_loudness(queue=True)
 
+    def _pad_box(self, tip: str) -> QSpinBox:
+        """A margin of silence, in ms: one for each trim."""
+        box = QSpinBox()
+        box.setRange(0, 1000)
+        box.setSingleStep(10)
+        box.setSuffix(" ms")
+        box.setValue(round(DEFAULT_PAD_S * 1000))
+        box.setToolTip(tip)
+        box.valueChanged.connect(self._on_adjustments_changed)
+        return box
+
     def _on_adjustments_changed(self, *_args) -> None:
-        """An adjustment ticked or unticked, or a new padding: the preview is out of date."""
+        """An adjustment ticked or unticked, or a new margin: the preview is out of date."""
         self.method.setEnabled(self.equalise.isChecked())
-        self.pad.setEnabled(self.trim_before.isChecked() or self.trim_after.isChecked())
+        self.pad_before.setEnabled(self.trim_before.isChecked())
+        self.pad_after.setEnabled(self.trim_after.isChecked())
         self._on_method_changed(0)
 
     def _preview_loudness(self, queue: bool = False) -> None:
         folder = self.folder.text()
         out = _calibrated_dir(folder)
-        method, pad_s = self.method.currentData(), self.pad.value() / 1000.0
+        method = self.method.currentData()
         before, after, equalise = (self.trim_before.isChecked(), self.trim_after.isChecked(),
                                    self.equalise.isChecked())
+        pad_s, pad_end_s = self.pad_before.value() / 1000.0, self.pad_after.value() / 1000.0
         self._start_task(lambda job: (folder, plan_batch(folder_sources(folder), out, method=method,
                                                          trim_start=before, trim_end=after,
                                                          normalize=equalise, pad_s=pad_s,
-                                                         progress=job.report)),
+                                                         pad_end_s=pad_end_s, progress=job.report)),
                          self._show_plan, self._loudness_failed, self.loud_status,
                          "Analysing recordings...", queue=queue)
 

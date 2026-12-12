@@ -43,6 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pad-ms", type=float, default=DEFAULT_PAD_S * 1000.0,
                         help=f"padding kept around speech when trimming "
                              f"(default {DEFAULT_PAD_S * 1000:g} ms, same as the Calibration window)")
+    parser.add_argument("--pad-end-ms", type=float, default=None,
+                        help="padding kept after the speech, if it should differ from --pad-ms "
+                             "(which then is the padding before it)")
     parser.add_argument("--no-trim", action="store_true", help="don't trim silence (neither end)")
     parser.add_argument("--no-trim-start", action="store_true",
                         help="keep each clip's start as recorded (trim only the silence after the speech)")
@@ -65,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
 
     plan = plan_batch(paths, out_dir, method=method, target_db=args.target,
                       pad_s=args.pad_ms / 1000.0,
+                      pad_end_s=None if args.pad_end_ms is None else args.pad_end_ms / 1000.0,
                       trim_start=not (args.no_trim or args.no_trim_start),
                       trim_end=not (args.no_trim or args.no_trim_end),
                       normalize=not args.no_normalize)
@@ -73,7 +77,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Show the plan (this is the "confirmation" content).
     print(f"\nMethod: {method.value}  target: {plan.target_db:g} dB  "
-          f"ceiling: {plan.ceiling_db:g} dBFS  pad: {args.pad_ms:g} ms")
+          f"ceiling: {plan.ceiling_db:g} dBFS  "
+          f"pad: {plan.pad_s * 1000:g} ms before, {plan.pad_after_s * 1000:g} ms after the speech")
     print(f"{'file':<18}{'dur→new (s)':>14}{'trim L/T (ms)':>16}"
           f"{'loud (dB)':>12}{'gain (dB)':>11}  flag")
     for c in plan.clips:

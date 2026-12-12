@@ -122,16 +122,19 @@ def speech_span(path: str, **kwargs) -> tuple[float, float]:
 
 
 def trim_bounds(n: int, rate: int, onset_s: float, offset_s: float, pad_s: float = 0.10, *,
-                start: bool = True, end: bool = True) -> tuple[int, int]:
+                start: bool = True, end: bool = True, pad_end_s: float | None = None) -> tuple[int, int]:
     """The samples :func:`trim_samples` keeps, as ``[first, last)`` of *n*.
 
     Each side is its own choice: with *start* False the clip keeps its
-    beginning as recorded, with *end* False its ending. ``(0, n)`` --
-    everything -- when the range is degenerate. A video's picture is cut at
-    exactly ``first / rate``, so sound and picture stay together.
+    beginning as recorded, with *end* False its ending; and each keeps its own
+    margin of silence -- *pad_s* before the speech, *pad_end_s* after it (the
+    same as before it, unless given). ``(0, n)`` -- everything -- when the
+    range is degenerate. A video's picture is cut at exactly ``first / rate``,
+    so sound and picture stay together.
     """
+    after = pad_s if pad_end_s is None else pad_end_s
     first = max(0, int(round((onset_s - pad_s) * rate))) if start else 0
-    last = min(n, int(round((offset_s + pad_s) * rate))) if end else n
+    last = min(n, int(round((offset_s + after) * rate))) if end else n
     return (first, last) if last > first else (0, n)
 
 

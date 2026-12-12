@@ -184,9 +184,12 @@ TIPS: dict[str, str] = {
         "Cut the silence after the speech, down to what 'keep' says. Unticked: every clip keeps "
         "its end as recorded (the reaction time from the end of the file then includes that "
         "silence; the one from the end of speech doesn't)."),
-    "pad": (
-        f"Silence kept on a side that is trimmed ({_PAD_MS:.0f} ms by default). More keeps more "
-        "of a face's lead-in before the first word."),
+    "pad_before": (
+        f"Silence kept before the speech ({_PAD_MS:.0f} ms by default; set apart from the one "
+        "after it). More keeps more of a face's lead-in before the first word."),
+    "pad_after": (
+        f"Silence kept after the speech ({_PAD_MS:.0f} ms by default; set apart from the one "
+        "before it). The reaction time from the end of the file counts from the end of this."),
     "use_calibrated": (
         "Point this window at the calibrated folder: check it in Clip check, and set the SPL "
         "tone from the set you will actually present."),
@@ -508,8 +511,8 @@ def _folder_numbers(plan: BatchPlan) -> str:
     loud = [c.measured_db for c in clips]
     limited = [c for c in clips if c.will_limit]
     unit = "LU" if plan.method is NormalizationMethod.LUFS else "dB"
-    pad = plan.pad_s * 1000.0
-    short = sum(1 for v in (*tails, *leads) if v < pad)
+    pad, pad_after = plan.pad_s * 1000.0, plan.pad_after_s * 1000.0
+    short = sum(1 for v in leads if v < pad) + sum(1 for v in tails if v < pad_after)
     parts = [
         f"<p><b>In this folder</b> ({len(clips)} files): speech ends "
         f"{_num(f'{min(tails):.0f}')}&ndash;{_num(f'{max(tails):.0f}')} ms before the end of the "
@@ -519,12 +522,16 @@ def _folder_numbers(plan: BatchPlan) -> str:
     if not plan.trim:
         parts.append("Nothing is trimmed. ")
     elif short:
-        parts.append(f"{short} of those silences are already under {pad:.0f} ms and are kept as they are. ")
+        margin = f"{pad:.0f} ms" if pad == pad_after else "the margin kept"
+        parts.append(f"{short} of those silences are already under {margin} and are kept as they are. ")
     elif plan.trim_start and plan.trim_end:
-        parts.append(f"After trimming every clip keeps {pad:.0f} ms on each side. ")
+        kept = (f"{pad:.0f} ms on each side" if pad == pad_after
+                else f"{pad:.0f} ms before the speech and {pad_after:.0f} ms after it")
+        parts.append(f"After trimming every clip keeps {kept}. ")
+    elif plan.trim_start:
+        parts.append(f"After trimming every clip keeps {pad:.0f} ms before the speech; its end stays as recorded. ")
     else:
-        side = "before the speech" if plan.trim_start else "after it"
-        parts.append(f"After trimming every clip keeps {pad:.0f} ms {side}; the other side stays as recorded. ")
+        parts.append(f"After trimming every clip keeps {pad_after:.0f} ms after the speech; its start stays as recorded. ")
     parts.append(
         f"Measured {in_sentence(TITLES[plan.method])} spans {_num(f'{min(loud):.1f}')} to {_num(f'{max(loud):.1f}')} "
         f"(a spread of {_num(f'{max(loud) - min(loud):.1f}')} {unit}).")
@@ -555,19 +562,21 @@ trailing silence &mdash; and breaths or noise quieter than the threshold.</p>
 
 <h3>Trimming and padding</h3>
 <p>Calibration keeps from {_PAD_MS:.0f} ms before the start of speech to
-{_PAD_MS:.0f} ms after its end (the <b>keep</b> field), cut at the file's own
-edges: enough to protect soft onsets (/f/, /s/, /h/) and release bursts without
-audible dead air. <b>Silence is never added</b>: a file with less margin keeps
-what it has. So before calibration a clip carries whatever silence was
-recorded; after it, at most {_PAD_MS:.0f} ms on each side.</p>
+{_PAD_MS:.0f} ms after its end (the two <b>keep</b> fields, one for each side),
+cut at the file's own edges: enough to protect soft onsets (/f/, /s/, /h/) and
+release bursts without audible dead air. <b>Silence is never added</b>: a file
+with less margin keeps what it has. So before calibration a clip carries
+whatever silence was recorded; after it, at most what each side keeps.</p>
 
 <h3>Each adjustment is yours to leave out</h3>
 <p>Three things are done, and each has its tick: <b>Equalise</b> the level,
 trim the silence <b>before</b> the speech, trim the silence <b>after</b> it.
 Untick what you don't want &mdash; only the level, say, with every clip's
-lead-in left as it was recorded; or only the trimming. What is unticked is not
-touched, the charts show it unchanged, and <code>{SIDECAR_NAME}</code> says
-which adjustments were made.</p>
+lead-in left as it was recorded; or only the trimming. The two trims are set
+separately: each keeps its own margin (a longer lead-in for a face, say, than
+the voice needs after its last word). What is unticked is not touched, the
+charts show it unchanged, and <code>{SIDECAR_NAME}</code> says which
+adjustments were made, and with what margins.</p>
 
 <h3>Videos</h3>
 <p>A stimulus with a picture is calibrated through its sound: the sound file of

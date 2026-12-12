@@ -19,7 +19,9 @@ writes anything, and it writes to a *new* folder; originals are never touched.
 silence after it, and the level. A lab may want the levels equalised but every
 clip's lead-in left as recorded (it can be part of the stimulus's timing), or
 the reverse; whatever is left out is simply not done, and ``calibration.json``
-says which were.
+says which were. The two trims are set separately too: each keeps its own
+margin of silence (a face may want a longer lead-in than the voice needs after
+its last word).
 
 **Audiovisual stimuli.** A stimulus with a picture is calibrated through its
 sound (a separate sound file, or the video's own track), and the video is
@@ -133,6 +135,12 @@ class ClipPlan:
     sound_in_video: bool = False     # the sound came from the video's own track
     source_start_s: float = 0.0      # where the source sound started in the video
     problem: str = ""                # Apply refuses while any clip has one
+    pad_end_s: float | None = None   # silence kept after the speech (None = pad_s, as before it)
+
+    @property
+    def pad_after_s(self) -> float:
+        """The silence kept after the speech (*pad_s* is what is kept before it)."""
+        return self.pad_s if self.pad_end_s is None else self.pad_end_s
 
     @property
     def trim_ms(self) -> float:
@@ -157,6 +165,12 @@ class BatchPlan:
     trim_start: bool = True      # cut the silence before the speech
     trim_end: bool = True        # cut the silence after it
     normalize: bool = True       # bring every clip to the target level
+    pad_end_s: float | None = None   # silence kept after the speech (None = pad_s, as before it)
+
+    @property
+    def pad_after_s(self) -> float:
+        """The silence kept after the speech (*pad_s* is what is kept before it)."""
+        return self.pad_s if self.pad_end_s is None else self.pad_end_s
 
     @property
     def trim(self) -> bool:
@@ -310,6 +324,7 @@ def plan_batch(
     target_db: float | None = None,
     threshold_db: float = -40.0,
     pad_s: float = DEFAULT_PAD_S,
+    pad_end_s: float | None = None,
     trim: bool = True,
     trim_start: bool | None = None,
     trim_end: bool | None = None,
@@ -321,7 +336,9 @@ def plan_batch(
 
     *paths* are sound files, or :class:`ClipSource` for stimuli with a picture
     (see :func:`folder_sources`). *trim* is for both ends; *trim_start* and
-    *trim_end* say otherwise for one of them. What isn't trimmed isn't cut, and
+    *trim_end* say otherwise for one of them. *pad_s* is the silence kept
+    before the speech, *pad_end_s* after it (the same, unless given). What
+    isn't trimmed isn't cut, and
     the loudness is measured on what is kept. With *normalize* False the level
     is measured (for the charts) and left as it is: no gain, no limiting.
     *progress*, if given, is told ``(done, total)`` after each clip.
@@ -335,7 +352,7 @@ def plan_batch(
     clips: list[ClipPlan] = []
     for source in sources:
         clips.append(_plan_clip(source, method=method, target_db=target_db, threshold_db=threshold_db,
-                                pad_s=pad_s, trim_start=trim_start, trim_end=trim_end,
+                                pad_s=pad_s, pad_end_s=pad_end_s, trim_start=trim_start, trim_end=trim_end,
                                 normalize=normalize, ceiling_db=ceiling_db))
         if progress is not None:
             progress(len(clips), len(sources))
@@ -343,17 +360,21 @@ def plan_batch(
     return BatchPlan(
         clips=clips, method=method, target_db=target_db, ceiling_db=ceiling_db, pad_s=pad_s,
         out_dir=out_dir, trim_start=trim_start, trim_end=trim_end, normalize=normalize,
+        pad_end_s=pad_end_s,
     )
 
 
 def _plan_clip(source: ClipSource, *, method: NormalizationMethod, target_db: float, threshold_db: float,
-               pad_s: float, trim_start: bool, trim_end: bool, normalize: bool, ceiling_db: float) -> ClipPlan:
+               pad_s: float, pad_end_s: float | None, trim_start: bool, trim_end: bool, normalize: bool,
+               ceiling_db: float) -> ClipPlan:
     """What calibration would do to one stimulus's sound."""
     data, rate = read_audio(source.sound)
     n = data.shape[0]
     orig_duration = n / rate
+    pad_after = pad_s if pad_end_s is None else pad_end_s
     onset_s, offset_s = detect_endpoints(data, rate, threshold_db=threshold_db)
-    start, end = trim_bounds(n, rate, onset_s, offset_s, pad_s, start=trim_start, end=trim_end)
+    start, end = trim_bounds(n, rate, onset_s, offset_s, pad_s, start=trim_start, end=trim_end,
+                             pad_end_s=pad_after)
     kept = data[start:end]
 
     measured_db = measure(kept, rate, method)
@@ -378,7 +399,7 @@ def _plan_clip(source: ClipSource, *, method: NormalizationMethod, target_db: fl
         pad_s=pad_s,
         new_duration=kept.shape[0] / rate,
         lead_trim_s=_lead_s(onset_s, pad_s) if trim_start else 0.0,
-        tail_trim_s=_tail_s(orig_duration, offset_s, pad_s) if trim_end else 0.0,
+        tail_trim_s=_tail_s(orig_duration, offset_s, pad_after) if trim_end else 0.0,
         measured_db=measured_db,
         gain_db=gain_db,
         will_limit=will_limit,
@@ -391,6 +412,7 @@ def _plan_clip(source: ClipSource, *, method: NormalizationMethod, target_db: fl
         sound_in_video=source.sound_in_video,
         source_start_s=source.start_s,
         problem=source.problem,
+        pad_end_s=pad_end_s,
     )
 
 
@@ -435,7 +457,7 @@ def _bytes_needed(plan: BatchPlan, trim_start: bool, trim_end: bool) -> int:
     for clip in plan.clips:
         seconds = (clip.orig_duration
                    - (_lead_s(clip.onset_s, clip.pad_s) if trim_start else 0.0)
-                   - (_tail_s(clip.orig_duration, clip.offset_s, clip.pad_s) if trim_end else 0.0))
+                   - (_tail_s(clip.orig_duration, clip.offset_s, clip.pad_after_s) if trim_end else 0.0))
         total += int(seconds * clip.rate * clip.channels * _BYTES_PER_SAMPLE.get(_subtype(clip), 4)) + 44
         if clip.video:
             target = os.path.join(plan.out_dir, os.path.basename(clip.video))
@@ -518,7 +540,7 @@ def _clip_record(plan: BatchPlan, clip: ClipPlan, *, trim_start: bool, trim_end:
         "original_duration_s": round(clip.orig_duration, 4),
         "duration_s": round(written.shape[0] / clip.rate, 6),
         "lead_trim_s": round(_lead_s(clip.onset_s, clip.pad_s), 4) if trim_start else 0.0,
-        "tail_trim_s": round(_tail_s(clip.orig_duration, clip.offset_s, clip.pad_s), 4) if trim_end else 0.0,
+        "tail_trim_s": round(_tail_s(clip.orig_duration, clip.offset_s, clip.pad_after_s), 4) if trim_end else 0.0,
         "gain_db": round(gain_db, 3) if normalize else 0.0,
         "gain_applied_db": round(applied_db, 3) if normalize else 0.0,
         "peak_limited": limited if normalize else False,
@@ -553,7 +575,8 @@ def _write_sidecar(plan: BatchPlan, entries: list[dict], *, trim_start: bool, tr
         "method": plan.method.value,
         "target_db": plan.target_db,
         "ceiling_db": plan.ceiling_db,
-        "pad_s": plan.pad_s,
+        "pad_s": plan.pad_s,                   # silence kept before the speech
+        "pad_end_s": plan.pad_after_s,         # ...and after it
         "trimmed": trim_start or trim_end,
         "trimmed_start": trim_start,           # the silence before the speech
         "trimmed_end": trim_end,               # ...and after it
@@ -609,7 +632,7 @@ def apply_plan(
         data, rate = read_audio(clip.path)
         subtype = _subtype(clip)               # preserve e.g. PCM_16
         start, end = trim_bounds(data.shape[0], rate, clip.onset_s, clip.offset_s, clip.pad_s,
-                                 start=trim_start, end=trim_end)
+                                 start=trim_start, end=trim_end, pad_end_s=clip.pad_after_s)
         data = data[start:end]
         gain_db = applied_db = 0.0
         limited = False

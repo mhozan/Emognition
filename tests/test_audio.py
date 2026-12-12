@@ -267,6 +267,29 @@ def test_the_silence_can_be_trimmed_and_the_level_left_as_it_is(tmp_path):
     assert loudness.after == loudness.before and loudness.reference is None
 
 
+def test_each_trim_keeps_its_own_margin_of_silence(tmp_path):
+    """Set separately: a short margin before the speech, a long one after it (or the reverse)."""
+    from emognition.audio.review import before_after
+
+    plan, clip, data, record = _plan_and_write(tmp_path, pad_s=0.05, pad_end_s=0.25)
+    assert (plan.pad_s, plan.pad_after_s) == (0.05, 0.25)
+    assert clip.lead_trim_s == pytest.approx(clip.onset_s - 0.05, abs=1e-6)
+    assert clip.tail_trim_s == pytest.approx(clip.orig_duration - clip.offset_s - 0.25, abs=1e-6)
+    spoken = clip.offset_s - clip.onset_s
+    assert len(data) / clip.rate == pytest.approx(spoken + 0.05 + 0.25, abs=0.002)
+    assert (record["pad_s"], record["pad_end_s"]) == (0.05, 0.25)
+    metrics = {m.key: m for m in before_after(plan)}
+    assert (metrics["lead"].reference, metrics["tail"].reference) == (50.0, 250.0)      # each chart's own line
+    assert metrics["lead"].after[0] == pytest.approx(50.0, abs=0.5)
+    assert metrics["tail"].after[0] == pytest.approx(250.0, abs=0.5)
+
+
+def test_one_margin_given_is_the_margin_on_both_sides(tmp_path):
+    plan, clip, _data, record = _plan_and_write(tmp_path, pad_s=0.2)
+    assert plan.pad_after_s == 0.2 and clip.pad_after_s == 0.2
+    assert (record["pad_s"], record["pad_end_s"]) == (0.2, 0.2)
+
+
 def test_trimming_either_end_is_what_trim_always_meant(tmp_path):
     from emognition.audio import plan_batch
 

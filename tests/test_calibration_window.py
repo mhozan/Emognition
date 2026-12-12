@@ -111,7 +111,8 @@ def test_each_adjustment_has_its_tick_and_the_padding_can_be_changed(app, calib,
     assert all(box.isChecked() for box in (calib.equalise, calib.trim_before, calib.trim_after))   # all on to begin with
     calib.trim_before.setChecked(False)
     calib.trim_after.setChecked(False)
-    assert not calib.pad.isEnabled() and calib._plan_for is None          # the preview is out of date
+    assert not (calib.pad_before.isEnabled() or calib.pad_after.isEnabled())   # nothing to keep a margin of
+    assert calib._plan_for is None                                          # the preview is out of date
     plan = preview()
     assert not plan.trim and plan.normalize and "nothing trimmed" in calib.loud_status.text()
     calib._apply_loudness()
@@ -121,16 +122,27 @@ def test_each_adjustment_has_its_tick_and_the_padding_can_be_changed(app, calib,
 
     # The level and the silence after the speech only: every clip keeps its start as recorded.
     calib.trim_after.setChecked(True)
-    calib.pad.setValue(300)
-    assert calib.pad.isEnabled()
+    calib.pad_after.setValue(300)
+    assert calib.pad_after.isEnabled() and not calib.pad_before.isEnabled()   # each trim has its own margin
     plan = preview()
     assert (plan.trim_start, plan.trim_end, plan.normalize) == (False, True, True)
-    assert plan.pad_s == pytest.approx(0.3) and "after the speech" in calib.loud_status.text()
+    assert plan.pad_after_s == pytest.approx(0.3) and "after the speech" in calib.loud_status.text()
     assert all(clip.lead_trim_s == 0.0 for clip in plan.clips)
     calib._apply_loudness()
     assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files"))
     record = json.load(open(tmp_path / "in_calibrated" / "calibration.json", encoding="utf-8"))
     assert (record["trimmed_start"], record["trimmed_end"], record["normalized"]) == (False, True, True)
+
+    # Both trims, each with its own margin: 40 ms before the speech, 300 ms after it.
+    calib.trim_before.setChecked(True)
+    calib.pad_before.setValue(40)
+    plan = preview()
+    assert (plan.pad_s, plan.pad_after_s) == (pytest.approx(0.04), pytest.approx(0.3))
+    for clip in plan.clips:                    # (silence is never added: a shorter one is kept as it is)
+        assert clip.lead_trim_s == pytest.approx(max(0.0, clip.onset_s - 0.04), abs=1e-6)
+        assert clip.tail_trim_s == pytest.approx(max(0.0, clip.orig_duration - clip.offset_s - 0.3), abs=1e-6)
+    assert any(clip.lead_trim_s > 0 for clip in plan.clips)
+    calib.trim_before.setChecked(False)
 
     # Only the trimming: the levels are left exactly as they are.
     calib.trim_before.setChecked(True)

@@ -129,7 +129,7 @@ def before_after(plan: BatchPlan, written: Sequence[Written] | None = None) -> l
             raise ValueError("the written folder is missing some of the planned files")
     else:
         got = None
-    pad_ms = plan.pad_s * 1000.0
+    pad_ms, pad_end_ms = plan.pad_s * 1000.0, plan.pad_after_s * 1000.0
     unit = UNITS[plan.method]
 
     def after(predicted, measured):
@@ -151,7 +151,7 @@ def before_after(plan: BatchPlan, written: Sequence[Written] | None = None) -> l
             tuple((c.orig_duration - c.offset_s) * 1000.0 for c in clips),
             after(((c.orig_duration - c.offset_s - c.tail_trim_s) * 1000.0 for c in clips),
                   lambda w: (w.duration - w.offset_s) * 1000.0),
-            reference=pad_ms if plan.trim_end else None, reference_label=f"pad {pad_ms:.0f} ms"),
+            reference=pad_end_ms if plan.trim_end else None, reference_label=f"pad {pad_end_ms:.0f} ms"),
         Metric(
             "loudness", TITLES[plan.method], unit, names,
             tuple(c.measured_db for c in clips),
