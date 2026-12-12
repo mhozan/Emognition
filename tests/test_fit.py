@@ -23,6 +23,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
 
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QFontInfo  # noqa: E402
+
 from emognition.ui.config_window import configure_app  # noqa: E402
 from emognition.ui.fit import FitsText, SteadyLabel, fit_height, needed_height  # noqa: E402
 
@@ -122,6 +125,39 @@ def test_a_layout_whose_height_does_not_depend_on_its_width_needs_nothing(app):
     w.deleteLater()
 
 
+def _type_of(label) -> str:
+    """The type *label* is set in on this computer, for a failure's message.
+
+    Worth saying: GitHub's Windows runner has no fonts at all on the offscreen
+    platform, so Qt draws every character as a box 12 px wide, and a sentence
+    that is two lines long anywhere else is four lines long there. A test that
+    takes the number of lines of a sentence for granted fails on that runner
+    only, and the message gives no reason why.
+    """
+    metrics = label.fontMetrics()
+    return (f"type: {QFontInfo(label.font()).family() or 'none (every character is a box)'}, "
+            f"a line {metrics.lineSpacing()} px, a character about {metrics.averageCharWidth()} px")
+
+
+def _lines_needed(label, text: str) -> int:
+    """How many lines *text* takes at *label*'s width, by the label's own measure."""
+    metrics = label.fontMetrics()
+    wrapped = int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop) | int(Qt.TextFlag.TextWordWrap)
+    height = metrics.boundingRect(0, 0, label.width(), 10000, wrapped, text).height()
+    return round((height + metrics.leading()) / metrics.lineSpacing())
+
+
+def _a_sentence_of_two_lines(label) -> str:
+    """Words enough to run onto a second line at *label*'s width, and no further.
+
+    Counted from the label's own type: a line and a half of it, whatever a
+    word's width is here.
+    """
+    word = "word "
+    to_a_line = label.width() // label.fontMetrics().horizontalAdvance(word)
+    return word * (to_a_line + max(2, to_a_line // 2))
+
+
 def test_a_steady_label_is_as_tall_for_one_word_as_for_two_lines(app):
     """A status line that is one line now and two at the next message moves everything under it."""
     holder = QtWidgets.QWidget()
@@ -131,17 +167,19 @@ def test_a_steady_label_is_as_tall_for_one_word_as_for_two_lines(app):
     layout.addWidget(label)
     layout.addWidget(under)
     layout.addStretch(1)
-    holder.resize(360, 300)
+    holder.resize(480, 300)
     holder.show()
     _settle(app)
     one_line = (label.height(), under.geometry().top())
-    for text in ("", "A line \u2192 with an arrow and a minus \u2212 from another font",
-                 "Two lines of it: " + "word " * 14):
+    wrapped = _a_sentence_of_two_lines(label)
+    assert _lines_needed(label, wrapped) == 2, _type_of(label)        # (the test's own premise)
+    for text in ("", "An arrow \u2192 and a minus \u2212", "Two lines of it:\nthe second one.", wrapped):
         label.setText(text)
         _settle(app)
-        assert (label.height(), under.geometry().top()) == one_line, text
-    label.setText("Three lines and more: " + "word " * 40)          # nothing is cut off: it grows
+        assert (label.height(), under.geometry().top()) == one_line, f"{text!r} ({_type_of(label)})"
+    label.setText("Four lines:\nmore than\nthere is room for,\nso it grows.")   # nothing is ever cut off
     _settle(app)
-    assert label.height() > one_line[0] and label.height() >= label.heightForWidth(label.width())
+    assert label.height() > one_line[0] and label.height() >= label.heightForWidth(label.width()), _type_of(label)
+    assert under.geometry().top() > one_line[1]
     holder.hide()
     holder.deleteLater()

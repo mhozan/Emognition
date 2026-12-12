@@ -760,7 +760,14 @@ and the confusion matrix always use every answered trial.
 ```bash
 pytest                           # the whole suite; no display or audio needed
 pytest -v tests/test_timing.py   # just the timing tests
+FONTCONFIG_FILE=$PWD/tests/no_fonts.conf pytest   # Linux: the windows' tests on a computer without fonts
 ```
+
+The windows are tested without a screen, where the size of every label depends
+on the fonts the computer happens to have — and GitHub's Windows runner has
+none there: each character is a box 12 px wide, twice a letter's width, so a
+sentence wraps onto twice the lines. The third command shows on Linux what that
+runner will see; worth a run after changing a window's layout, or a test of one.
 
 ### Testing the pointer on a Wayland desktop
 
