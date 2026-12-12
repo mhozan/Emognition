@@ -95,8 +95,13 @@ release notes there repeat the version's section below.
 
 ### Setup window
 - New defaults: English captions, replays allowed (up to 5 per trial), no key
-  numbers on the faces. *Reset to defaults* goes back to these. (The command
-  line keeps its own defaults, so existing command lines mean what they meant.)
+  numbers on the faces, Volume 1.0, experimenter MH. *Reset to defaults* goes
+  back to these, the experimenter included; it keeps the folders and the
+  Volume. (The command line keeps its own defaults, so existing command lines
+  mean what they meant.)
+- The window keeps its size: **Present** is always there (greyed out at Audio
+  only for a folder without videos), the options that come and go keep their
+  room, and the line under the Stimulus folder always has room for two lines.
 - The **Calibration...** button is now **Calibration & settings...**: the
   window it opens also holds your names and keys for the emotions.
 - The bundled stimulus sets are a line of links under the stimulus count
@@ -106,10 +111,12 @@ release notes there repeat the version's section below.
 ### Calibration
 - **Each adjustment has its own tick**: equalise the level, trim the silence
   before the speech, trim the silence after it. Untick what you don't want
-  (only the level, say, leaving every clip's lead-in as recorded);
-  `calibration.json` records which were made (`normalized`, `trimmed_start`,
-  `trimmed_end`). `scripts/calibrate_audio.py` has `--no-trim-start` and
-  `--no-trim-end`.
+  (only the level, say, leaving every clip's lead-in as recorded). The two
+  trims are set separately, each with its own margin of silence to keep.
+  `calibration.json` records which were made and with what margins
+  (`normalized`, `trimmed_start`, `trimmed_end`, `pad_s`, `pad_end_s`).
+  `scripts/calibrate_audio.py` has `--no-trim-start`, `--no-trim-end` and
+  `--pad-end-ms`.
 - **Use for sessions** makes the folder Calibration is looking at the setup
   window's Stimulus folder: beside the folder at the top, and after Apply for
   the calibrated copies.

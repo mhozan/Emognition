@@ -314,12 +314,17 @@ Your settings are remembered: they're saved when a session starts, when
 Calibration & settings opens and when the window closes. **Reset to defaults**
 (top right) puts every session option back — Test with the folder's emotions,
 shuffled, up to 5 replays, full screen, faces in a circle without key numbers,
-English captions, the calm gradient, no pacing, audiovisual — and keeps the
-stimulus and save folders, the experimenter, the Volume (your SPL calibration
-depends on it) and your names and keys for the emotions. (These are the setup
-window's defaults. The command line keeps its own, older ones — no caption, no
-replays, key numbers shown — so that existing command lines mean what they
-meant; see the CLI reference.)
+English captions, the calm gradient, no pacing, audiovisual, and the
+experimenter — and keeps the stimulus and save folders, the Volume (your SPL
+calibration depends on it, and a reset must not make sessions louder) and your
+names and keys for the emotions. A new installation starts with the Volume at
+1.0 (full scale). (These are the setup window's defaults. The command line
+keeps its own, older ones — no caption, no replays, key numbers shown, Volume
+0.8 — so that existing command lines mean what they meant; see the CLI
+reference.)
+
+The window keeps its size: options that don't apply are hidden with their room
+kept, and the line under the Stimulus folder always has room for two lines.
 
 **Emotions** are the ones tested: only their clips are played and only their
 faces shown, numbered 1..N. The original five are yours to tick; **Calm**,
@@ -360,10 +365,12 @@ on its import dialog and makes the imported copy the Stimulus folder (see
 [Stimulus corpus](#3-stimulus-corpus)). The line **Bundled examples** below the
 count switches to one of the two sets that come with Emognition, to try it out:
 the ten *sound clips*, or sixteen *audiovisual clips* from RAVDESS with all
-eight emotions. For a folder with videos, **Present** chooses how each stimulus
-is shown: **Audiovisual** (the default: the face and its voice), **Audio
-only**, or **Video only** (the face, silent; the audio device isn't opened).
-With video, stimuli that have none are left out, and the reports say how many.
+eight emotions. **Present** chooses how the stimuli of a folder with videos are
+shown: **Audiovisual** (the default: the face and its voice), **Audio only**,
+or **Video only** (the face, silent; the audio device isn't opened). With
+video, stimuli that have none are left out, and the reports say how many. For a
+folder without videos there is nothing to choose: Present is greyed out at
+Audio only.
 
 **Participant ID** is filled in with the next free BIDS-style ID (`sub-001`,
 `sub-002`, ...), counting the reports and unfinished sessions in the save
@@ -522,9 +529,11 @@ browsed to — the setup window's Stimulus folder.
   window's Stimulus folder in one click (*Check the calibrated folder* only
   looks at it).
   Each adjustment has its own tick, all on to begin with: **Equalise** the
-  level, trim the silence **before** the speech, trim the silence **after** it
-  (keeping 100 ms). Untick what you don't want — only the level, say, with every
-  clip's lead-in left as it was recorded; the record says which were made. A video is
+  level, trim the silence **before** the speech, trim the silence **after** it.
+  The two trims are set separately, each with its own margin (100 ms kept by
+  default). Untick what you don't want — only the level, say, with every clip's
+  lead-in left as it was recorded; the record says which were made, and with
+  what margins. A video is
   calibrated through its sound — the separate sound file, or its own track
   written out as a `.wav` — and copied unchanged: the record says where in the
   video the trimmed sound starts, and sessions show exactly that stretch, so
