@@ -514,6 +514,28 @@ def test_the_stimulus_folder_is_counted_and_present_shows_only_for_videos(window
     assert window.present.currentData() == "video"
 
 
+def test_the_window_grows_for_a_long_line_under_the_stimulus_folder(app, window, tmp_path):
+    """That line wraps: "No stimuli here..." takes three lines, and used to be cut to two."""
+    from emognition.ui.fit import needed_height
+
+    window.show()
+    for _ in range(5):
+        app.processEvents()
+    line = window.stimulus_count
+    assert line.height() >= line.heightForWidth(line.width())
+    fields = (window.audio_dir, window.volume, window.save_dir)
+    at_ease = [w.height() for w in fields]
+    before = window.height()
+    window.audio_dir.setText(str(_touch(tmp_path / "empty", "notes.txt")))
+    window._on_stimulus_dir_changed()
+    for _ in range(5):
+        app.processEvents()
+    assert line.text().startswith("No stimuli here.")
+    assert line.height() >= line.heightForWidth(line.width()) > 0             # every line of it
+    assert [w.height() for w in fields] == at_ease                             # ...and nothing gave way for it
+    assert window.height() > before and window.height() >= needed_height(window)
+
+
 def test_the_bundled_audiovisual_set_is_saved_as_a_token_not_a_path(window, tmp_path, monkeypatch):
     from emognition.config import BUNDLED_AUDIOVISUAL
     from emognition.ui import assets

@@ -82,6 +82,7 @@ from ..core.keys import clean_keys, session_keys
 from ..core.modes import SessionMode
 from ..io.autosave import clear_session, find_interrupted, read_session_log
 from ..io.lines import LineBuffer
+from .fit import FitsText
 from .theme import apply_theme
 from .assets import audio_dir as _bundled_audio_dir
 from .assets import (
@@ -415,8 +416,12 @@ def _row(*items, stretch: bool = True) -> QWidget:
     return widget
 
 
-class ConfigWindow(QWidget):
-    """Setup form over the BTNRH background; launches sessions as subprocesses."""
+class ConfigWindow(FitsText, QWidget):
+    """Setup form over the BTNRH background; launches sessions as subprocesses.
+
+    The lines under the Stimulus folder and at the bottom wrap, so the window
+    grows when one of them needs another line (:class:`.fit.FitsText`).
+    """
 
     def __init__(self, settings_path: str | None = None) -> None:
         super().__init__()

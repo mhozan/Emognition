@@ -13,6 +13,10 @@ copy, see what it will be, Import. Everything that decides is in
 :mod:`emognition.naming.importer`; this window only asks and shows. Reading the
 download and copying run in the background (:mod:`.jobs`), so the window never
 freezes; Cancel stops a copy after the file being written.
+
+What the dialog says about a download -- the plan, the licence, the citation --
+wraps over several lines, and arrives after the dialog is on screen: it grows to
+hold it (:mod:`.fit`).
 """
 
 from __future__ import annotations
@@ -47,6 +51,7 @@ from ..naming.importer import (
     scan_download,
     set_aside_in,
 )
+from .fit import FitsText
 from .jobs import Job
 
 _STYLE = """
@@ -85,14 +90,15 @@ def _secondary(text: str, tip: str) -> QPushButton:
     return button
 
 
-class ImportDialog(QDialog):
+class ImportDialog(FitsText, QDialog):
     """Ask what to import; copy it; :attr:`imported` is the new folder once accepted."""
 
     def __init__(self, parent: QWidget | None = None, start: str = "") -> None:
         super().__init__(parent)
         self.setWindowTitle("Import a database")
         self.setStyleSheet(_STYLE)
-        self.setMinimumWidth(640)
+        # (No minimum width of our own: the layout's is the one that keeps the
+        # row of choices whole, and Qt only applies it when none is set.)
         self.imported = ""              # the destination, once the copy succeeded
         self.copied = 0                 # how many files were copied
         self.set_aside: list[str] = []  # sound files moved aside: they didn't line up with their videos
@@ -169,6 +175,7 @@ class ImportDialog(QDialog):
         layout.addWidget(self.summary)
         layout.addWidget(self.licence)
         layout.addWidget(self.progress)
+        layout.addStretch(1)            # room to spare goes here, not between the rows
         layout.addLayout(_hbox(self.close_btn, self.import_btn, stretch_first=True))
 
     # -- choosing the download ------------------------------------------------------------

@@ -22,6 +22,7 @@ QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
 
 from emognition.ui import calibration_window  # noqa: E402
 from emognition.ui.config_window import configure_app  # noqa: E402
+from emognition.ui.fit import needed_height  # noqa: E402
 from emognition.ui.import_dialog import ImportDialog  # noqa: E402
 
 
@@ -78,6 +79,39 @@ def test_the_dialog_reads_a_download_shows_the_plan_and_imports_it(app, download
         "speaker-02_emotion-happy_sex-f_intensity-normal_sentence-1_take-1.mp4",
         "speaker-02_emotion-happy_sex-f_intensity-normal_sentence-1_take-1.wav",
         "stimuli.json", "stimuli.tsv"]
+
+
+def test_the_dialog_grows_to_hold_what_it_says_about_a_download(app, download):
+    """Its plan, licence and citation wrap over several lines and arrive after it opened.
+
+    It used to keep its height, and Qt then squeezed every row into it: fields,
+    buttons and text on top of each other.
+    """
+    dialog = ImportDialog()
+    dialog.show()
+    dialog.resize(dialog.width(), dialog.minimumHeight())     # as small as it may be while empty:
+    app.processEvents()                                       # what its fields then get is their due
+    empty = dialog.height()
+    controls = (dialog.source, dialog.voice, dialog.destination, dialog.import_btn)
+    due = [w.height() for w in controls]
+    dialog.set_sources([str(download)])
+    assert _wait(app, lambda: not dialog.busy and dialog._plan is not None)
+    for _ in range(5):
+        app.processEvents()
+    assert dialog.height() > empty and dialog.height() >= needed_height(dialog)
+    for label in (dialog.found, dialog.summary, dialog.licence):
+        assert label.height() >= label.heightForWidth(label.width())          # every line of it
+    assert [w.height() for w in controls] == due                               # nothing gave way for the text
+    rows = [dialog.source, dialog.found, dialog.voice, dialog.destination, dialog.summary, dialog.licence,
+            dialog.import_btn]
+    tops = [w.mapTo(dialog, w.rect().topLeft()).y() for w in rows]
+    bottoms = [top + w.height() for top, w in zip(tops, rows)]
+    assert all(bottom <= top for bottom, top in zip(bottoms, tops[1:]))        # one under the other
+    assert bottoms[-1] <= dialog.height()
+    # The row of choices is whole: the dialog can't be made too narrow for it.
+    assert dialog.minimumWidth() >= dialog.layout().minimumSize().width()
+    assert dialog.with_video.width() >= dialog.with_video.sizeHint().width()
+    dialog.close()
 
 
 def test_names_from_no_known_database_are_said_so(app, tmp_path):
