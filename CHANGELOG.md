@@ -15,7 +15,7 @@ release notes there repeat the version's section below.
 - A session tests the emotions ticked in the setup window; the three new ones
   are ticked for you when the stimulus folder has such clips. The command line
   takes `--emotions all` (the default stays the original five).
-- **Your own names.** *Calibration → Emotions* lists the eight emotions and lets
+- **Your own names.** *Calibration → Emotions & keys* lists the eight emotions and lets
   you call each by your own word (*fearful* for scared): shown under its face
   (Caption: English), in prompts, in the monitor and in every report
   (`--emotion-name`). Codes and file names don't change.
@@ -32,6 +32,26 @@ release notes there repeat the version's section below.
   circle's centre, and the per-trial CSV whether each answer was a click or a
   key (`answered_with`). Where a desktop won't let a program move the pointer,
   a round button at the circle's centre, clicked before each clip, takes over.
+- A round button's face is in its middle, with or without a caption: the word
+  follows the bottom of the rim.
+- **Key numbers are optional.** *Setup → Key numbers* (`--no-key-numbers`)
+  takes the answer keys' numbers off the faces, square or round; the keys work
+  either way.
+
+### Keys
+- **Your own keys.** *Calibration → Emotions & keys* gives each emotion's
+  answer, Replay and Begin/Next a key or shortcut of your choice — Ctrl+5, F9,
+  a numeric-keypad key (`--key ACTION=KEY`) — so that a response pad, whose
+  buttons send whatever keys it was programmed with, can answer. Click a Key
+  field and press the key or the pad's button.
+- Your key replaces the usual one (the face's number, R, Space or Enter), and
+  a face with a key of its own shows no number. **P**, **Esc**, **Y** and
+  **N** stay the experimenter's. Only keys that arrive under the same name on
+  Linux, macOS and Windows are taken (no Shift with a digit, no Ctrl+Alt), and
+  two actions that would share a key are refused, by name, before the session
+  starts.
+- The session's `.json` records each answer's key and what Replay and
+  Begin/Next answered to.
 
 ### Audiovisual stimuli
 - **A talking face with its voice.** A stimulus can be a video, with its sound

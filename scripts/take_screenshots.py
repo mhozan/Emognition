@@ -143,19 +143,21 @@ for index, name, caption in (
      "SPL tone: a 1 kHz tone at the recordings' average level, played at the session's Volume, "
      "for setting the presentation level on a sound level meter."),
     (4, "calibration_emotions.png",
-     "Emotions: the eight emotions with their report codes and file-name words, and a field to "
-     "call each by your own word (here scared is shown as \"Fearful\"): under its face, in "
-     "prompts and in every report."),
+     "Emotions & keys: the eight emotions with their report codes and file-name words, a field to "
+     "call each by your own word (here scared is \"Fearful\") and one for its key (here Angry "
+     "answers to Ctrl+5 and Replay to F9, as a response pad might send them)."),
 ):
     w2.tabs.setCurrentIndex(index)
     settle(w2)
     if index == 4:
         w2.emotions.apply_names({"scared": "Fearful"})    # one renamed, to show what it does
+        w2.emotions.apply_keys({"angry": "ctrl+5", "replay": "f9"})   # ...and two keys of our own
     w2.folder.setText("<your stimulus folder>")   # no local paths in the docs
     img = grab_widget(w2)
     w2.folder.setText(audiovisual_dir())
     if index == 4:
         w2.emotions.reset_names()
+        w2.emotions.reset_keys()
     save(annotate(img, caption), name)
 w2._wait_for_task()
 w2.close()

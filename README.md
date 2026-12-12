@@ -38,8 +38,8 @@ and homage.
 | ![Stimuli tab](docs/screenshots/calibration_stimuli.png) | ![Clip check tab](docs/screenshots/calibration_clips.png) |
 | **Loudness & trim** | **SPL tone** |
 | ![Loudness tab](docs/screenshots/calibration_loudness.png) | ![SPL tone tab](docs/screenshots/calibration_tone.png) |
-| **Emotions** | |
-| ![Emotions tab](docs/screenshots/calibration_emotions.png) | |
+| **Emotions & keys** | |
+| ![Emotions and keys tab](docs/screenshots/calibration_emotions.png) | |
 
 </details>
 
@@ -51,12 +51,13 @@ and homage.
 |---|---|
 | **Millisecond-accurate RTs** | PTB-scheduled audio onset; RT measured from both offset (default, matching legacy) and onset |
 | **Audiovisual stimuli** | A talking face with its voice, in sync: the sound is scheduled for the screen refresh that shows the first frame, and each refresh shows the frame due at its middle. Present sound and picture, sound only, or picture only. Sixteen bundled [RAVDESS](https://zenodo.org/records/1188976) samples |
-| **Eight emotions** | The original five (happy, scared, neutral, sad, angry; codes 1–5, unchanged) plus calm, disgusted and surprised (6–8), the set RAVDESS has. A session tests the ones you tick; the three new ones are ticked for you when the stimulus folder has such clips. Call any of them by your own word (*fearful* for scared) in **Calibration → Emotions** |
+| **Eight emotions** | The original five (happy, scared, neutral, sad, angry; codes 1–5, unchanged) plus calm, disgusted and surprised (6–8), the set RAVDESS has. A session tests the ones you tick; the three new ones are ticked for you when the stimulus folder has such clips. Call any of them by your own word (*fearful* for scared) in **Calibration → Emotions & keys** |
 | **Equal mouse travel** | The answer faces stand on a circle, as round buttons, and the pointer is put at its centre when the answer opens: no face is quicker to reach than another (in a line, the middle ones are). The original's column remains an option. Each trial records whether it was answered with the mouse or a key |
 | **Test mode** | Blind test — no feedback — full confusion-matrix report |
 | **Familiarization** | The participant just listens and watches: each clip's correct face is revealed after it (the original's passive training) |
 | **Practice** | The participant responds, then gets correct (green) / wrong (orange) feedback before advancing; optionally *retry until correct*, as in the original (its active training) |
-| **Emoticon buttons** | Crisp at any screen size (drawn at 512 px from the original artwork, and three new faces in the same hand), as round buttons or the original's square tiles; captions in English (your own names for the emotions, if you gave any), Spanish or Traditional Chinese, or none, set in Noto Sans |
+| **Emoticon buttons** | Crisp at any screen size (drawn at 512 px from the original artwork, and three new faces in the same hand), as round buttons or the original's square tiles; captions in English (your own names for the emotions, if you gave any), Spanish or Traditional Chinese, or none, set in Noto Sans — a round button's word follows its rim, so the face stays in the middle. The key numbers on the faces can be switched off |
+| **Your own keys** | Each emotion's answer key, Replay and Begin/Next can be given another key or shortcut (Ctrl+5, F9, a numeric-keypad key) in **Calibration → Emotions & keys**: for a response pad, whose buttons send whatever keys it was programmed with |
 | **Begin screen** | The participant starts the session with a big **Begin** button (or Space/Enter); the report's start time and duration count from that press |
 | **Background pictures** | Calm, text-free backgrounds to keep participants engaged: a soothing gradient by default, 30 bundled scenes, your own pictures via **Add picture…**, or a slideshow that changes every N trials |
 | **Balanced order** | A shuffle with at most N of one emotion in a row, reproducible from the recorded seed |
@@ -315,7 +316,7 @@ puts every session option back — Test with the folder's emotions, shuffled, no
 replays, full screen, faces in a circle, no captions, the calm gradient, no
 pacing, sound and picture — and keeps the stimulus and save folders, the
 experimenter, the Volume (your SPL calibration depends on it) and your names
-for the emotions.
+and keys for the emotions.
 
 **Emotions** are the ones tested: only their clips are played and only their
 faces shown, numbered 1..N. The original five are yours to tick; **Calm**,
@@ -336,13 +337,20 @@ sessions) don't let a program move the pointer: Emognition notices after two
 answers and shows a round button at the circle's centre to click before each
 clip instead, which leaves the pointer in the same place.
 
+**Key numbers**, beside Faces, shows each face's answer key on it: a number
+beside a square face, a small badge on the rim of a round one. Untick it for
+faces without numbers; the keys work either way. A face whose key you changed
+(Calibration → Emotions & keys) shows no number. With a **Caption**, a square
+face has its word under it, and a round one along the bottom of its rim, the
+face staying in the middle of the button.
+
 **Stimulus folder** is the folder of stimuli: sound files, videos, or both. The
 line under it counts them ("72 stimuli, all with video · RAVDESS (renamed for
 Emognition)"), and Proceed refuses a folder without any. Under it, **Browse…**
 chooses a folder, **Samples** picks a bundled set (the ten sound clips, or
 sixteen audiovisual clips from RAVDESS with all eight emotions), and **Import
 database…** opens Calibration straight on its import dialog and makes the
-imported copy the Stimulus folder (see [Stimulus corpus](#stimulus-corpus)). For a
+imported copy the Stimulus folder (see [Stimulus corpus](#3-stimulus-corpus)). For a
 folder with videos, **Present** chooses how each stimulus is shown: **Sound and
 picture** (the default), **Sound only**, or **Picture only** (silent; the audio
 device isn't opened). With a picture, stimuli that have no video are left out,
@@ -422,7 +430,8 @@ opens full screen there automatically and the setup window stays on yours.
 
 When the session starts, the participant window shows the background and a
 large **Begin** button. The session, and its recorded start time, begins when
-the participant clicks it, or when the experimenter presses Space or Enter.
+the participant clicks it, or when the experimenter presses Space or Enter (or
+the key you gave Begin / Next).
 
 **Engagement and pacing** (all off by default):
 
@@ -442,8 +451,9 @@ appear.
 
 | Key | Who | What it does |
 |---|---|---|
-| Click a face, or **1**–**5** | participant | Answer (the numbers follow the faces shown) |
+| Click a face, or **1**–**N** | participant | Answer (the numbers follow the faces shown: 1–5 with five emotions) |
 | **R** | participant | Replay the clip (when replays are allowed) |
+| **Space** or **Enter** | either | Begin, *Ready for the next one?* and Continue after a break (each can be clicked too) |
 | **P** | experimenter | Pause; **P** again resumes |
 | **Esc** | experimenter | Asks "Quit this session?": **Y** quits and saves the trials so far, **N** carries on |
 
@@ -452,6 +462,11 @@ because a reaction time that spans a pause would be meaningless. The `pauses`
 column of the per-trial CSV counts how often that happened on each trial, since
 the participant then heard the clip more than once. The experimenter monitor
 shows *Paused* or *Quit?* while the session waits.
+
+The answer keys, **R** and **Space/Enter** are the keys out of the box: each can
+be given another key or a shortcut such as Ctrl+5 — for a response pad, say — in
+[Calibration → Emotions & keys](#2-calibration). **P**, **Esc**, **Y** and **N**
+stay the experimenter's.
 
 ### 2. Calibration
 
@@ -503,7 +518,7 @@ browsed to — the setup window's Stimulus folder.
 - **SPL tone**: a 1 kHz tone at the recordings' average RMS, played through the
   same stereo stream and at the same Volume as the session's clips, for setting
   the presentation level with a sound level meter.
-- **Emotions**: the eight emotions with their faces, report codes (1–8) and the
+- **Emotions & keys**: the eight emotions with their faces, report codes (1–8) and the
   words file names use for them, and a field to call each by your own word —
   *fearful* for scared, *mad* for angry. Your word is then what people read:
   under the face (Caption: English), in the Familiarization and Practice
@@ -513,6 +528,31 @@ browsed to — the setup window's Stimulus folder.
   `chosen_code`; the session's `.json` lists the answers on offer with the names
   in force. The help panel also lists the emotions other databases have that
   Emognition doesn't (contempt, boredom, frustration…).
+
+  The **Key** column, and the **Replay** and **Begin / Next** rows under the
+  table, give an action a key of your own: click the field and press the key,
+  the shortcut (Ctrl+5) or the button of a response pad — a pad's buttons send
+  whatever keys it was programmed with. The **×** beside a field puts the usual
+  key back, and **Reset keys** all of them.
+  - Your key **replaces** the usual one (an emotion's number among the faces
+    shown, R, Space or Enter): an emotion given Ctrl+5 no longer answers to its
+    number, and its face shows none. The other emotions keep theirs.
+  - A key is the key *and* what is held with it: 5 and Ctrl+5 are different
+    keys. Num Lock and Caps Lock don't matter.
+  - Taken: letters, digits, F1–F12, the arrows, Space, Enter, the numeric
+    keypad (with Num Lock on) and common punctuation, alone or with Ctrl or
+    Alt; Shift only with letters, function keys and arrows. These arrive under
+    the same name on Linux, macOS and Windows. Not taken: **P**, **Esc**, **Y**
+    and **N** (pause, quit and its question), Ctrl+Alt together, and Alt with a
+    function key, Space or Enter, which desktops keep for themselves.
+  - Two actions can't share a key. If your key for one emotion is another
+    face's number in a session (your 3 for Happy while Neutral is the third
+    face), the setup window says so at Proceed.
+  - Set the keys, and run the sessions, with the keyboard on an English
+    layout: under another layout the keys have other names.
+
+  The session's `.json` records each answer's key (`answers`) and what Replay
+  and Begin / Next answered to (`keys`).
 
 **End of speech is not end of file.** Each file's RMS is taken in 20 ms frames
 every 10 ms, and frames within 40 dB of the loudest one count as speech; speech
@@ -704,7 +744,7 @@ pytest -v tests/test_timing.py   # just the timing tests
 ```
 emognition/
   core/        UI-free logic: emotions (codes, words, your names for them), stimuli, timing,
-               scoring, session modes, the answer faces' layout
+               scoring, session modes, the answer faces' layout, the keys
   audio/       Loudness normalization (RMS, LUFS, peak), speech endpoints/trim, clip analysis,
                the sound/picture sync rule, SPL tone
   video/       ffmpeg (bundled) as a subprocess: probe, decode, sound tracks; refresh arithmetic
@@ -792,6 +832,12 @@ Options:
                      (repeat for more): captions (English), prompts, reports
   --layout L         ring | column: the answer faces on a circle, the pointer put
                      at its centre when the answer opens, or the original's column  [ring]
+  --key ACTION=KEY   Give an action its own key or shortcut, e.g. angry=ctrl+5,
+                     replay=f9, next=f10 (repeat for more; ACTION is an emotion,
+                     replay or next). It replaces the usual key: the emotion's
+                     number among the faces shown, R, Space or Enter
+  --[no-]key-numbers Show each face's answer key on it (a number beside a square
+                     face, a badge on a round one)  [on]
   --caption LANG     none | english | mandarin | spanish  [none]
   --volume FLOAT     Playback volume 0–1, for the clips and the SPL tone  [0.8]
   --fullscreen       Run the experiment window fullscreen
