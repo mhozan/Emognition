@@ -16,6 +16,7 @@ folder becomes the Stimulus folder), which reach the setup window by signal.
 
 import os
 import shutil
+import sys
 
 import pytest
 
@@ -382,6 +383,9 @@ def test_the_monitor_shows_the_experimenters_names_when_the_session_sends_them(a
 # -- keys: Calibration > Emotions & keys, and the setup window ---------------------------------
 
 K, M = QtCore.Qt.Key, QtCore.Qt.KeyboardModifier
+# The Control key as Qt names it on the computer running the tests: on a Mac it is
+# Qt's Meta (Qt's Control is the Command key there, which the key fields refuse).
+CTRL = M.MetaModifier if sys.platform == "darwin" else M.ControlModifier
 
 
 def test_a_key_is_set_by_pressing_it_checked_and_passed_on(app, calib):
@@ -393,18 +397,18 @@ def test_a_key_is_set_by_pressing_it_checked_and_passed_on(app, calib):
         "R", "Space or Enter")
     assert not tab.reset_keys_btn.isEnabled()
 
-    tab.key_fields["angry"].take(K.Key_5, M.ControlModifier)                # the pad's button, say
+    tab.key_fields["angry"].take(K.Key_5, CTRL)                             # the pad's button, say
     assert heard == [{"angry": "ctrl+5"}] and tab.key_fields["angry"].text() == "Ctrl+5"
     assert "Angry answers to Ctrl+5" in tab.status.text() and tab.reset_keys_btn.isEnabled()
 
-    tab.key_fields["sad"].take(K.Key_5, M.ControlModifier)                  # taken already
+    tab.key_fields["sad"].take(K.Key_5, CTRL)                               # taken already
     assert "Angry and Sad can't both have the key Ctrl+5" in tab.status.text()
     assert tab.key_fields["sad"].text() == "" and len(heard) == 1           # nothing changed
     tab.key_fields["sad"].take(K.Key_P, M.NoModifier)                       # the experimenter's own
     assert "pauses" in tab.status.text() and tab.keys() == {"angry": "ctrl+5"}
 
     tab.key_fields["replay"].take(K.Key_F9, M.NoModifier)
-    tab.key_fields["next"].take(K.Key_G, M.ControlModifier)
+    tab.key_fields["next"].take(K.Key_G, CTRL)
     assert heard[-1] == {"angry": "ctrl+5", "replay": "f9", "next": "ctrl+g"}
     tab.key_fields["angry"].clear_chord()                                   # the small x: its number again
     assert heard[-1] == {"replay": "f9", "next": "ctrl+g"} and "usual key again" in tab.status.text()
@@ -431,7 +435,7 @@ def test_the_setup_window_keeps_the_keys_and_sends_them_to_the_session(app, wind
     window._open_calibration()
     calib = window._calib
     try:
-        calib.emotions.key_fields["angry"].take(K.Key_5, M.ControlModifier)
+        calib.emotions.key_fields["angry"].take(K.Key_5, CTRL)
         calib.emotions.key_fields["replay"].take(K.Key_F9, M.NoModifier)
     finally:
         calib.clip_check.shutdown()

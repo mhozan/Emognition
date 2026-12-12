@@ -14,6 +14,7 @@ wouldn't arrive the same on every system is refused with a sentence.
 """
 
 import os
+import sys
 
 import pytest
 
@@ -27,6 +28,9 @@ from emognition.ui.config_window import configure_app  # noqa: E402
 from emognition.ui.key_field import KeyField, chord_from_qt, chord_label  # noqa: E402
 
 K, M = QtCore.Qt.Key, QtCore.Qt.KeyboardModifier
+# The Control key as Qt names it on the computer running the tests: on a Mac it is
+# Qt's Meta (Qt's Control is the Command key there, which the field refuses).
+CTRL = M.MetaModifier if sys.platform == "darwin" else M.ControlModifier
 
 
 @pytest.fixture(scope="module")
@@ -93,11 +97,11 @@ def test_the_field_takes_a_press_shows_it_and_says_so(app):
     field.refused.connect(refused.append)
     assert field.chord == "" and field.text() == "" and field.placeholderText() == "its number"
 
-    QtTest.QTest.keyClick(field, K.Key_5, M.ControlModifier)
+    QtTest.QTest.keyClick(field, K.Key_5, CTRL)
     assert (field.chord, field.text(), heard) == ("ctrl+5", "Ctrl+5", ["ctrl+5"])
-    QtTest.QTest.keyClick(field, K.Key_5, M.ControlModifier)             # the same again: no news
+    QtTest.QTest.keyClick(field, K.Key_5, CTRL)                          # the same again: no news
     assert heard == ["ctrl+5"]
-    QtTest.QTest.keyClick(field, K.Key_Control, M.ControlModifier)       # a modifier alone: still waiting
+    QtTest.QTest.keyClick(field, K.Key_Control, CTRL)                    # a modifier alone: still waiting
     assert field.chord == "ctrl+5" and not refused
 
     QtTest.QTest.keyClick(field, K.Key_P)                                # the experimenter's own key

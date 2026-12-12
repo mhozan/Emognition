@@ -37,6 +37,20 @@ def _same(a: Image.Image, b: Image.Image) -> bool:
     return ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox() is None
 
 
+def _difference(a: Image.Image, b: Image.Image) -> str:
+    """"" if the two pictures are the same; else how they differ, and with what the text was set."""
+    from PIL import __version__, features
+
+    difference = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).convert("L")
+    box = difference.getbbox()
+    if box is None:
+        return ""
+    values = list(difference.getdata())
+    return (f"{sum(1 for v in values if v)} pixels differ, by up to {max(values)} of 255, within {box} "
+            f"(Pillow {__version__}, raqm {features.check('raqm')} {features.version('raqm')}, "
+            f"FreeType {features.version('freetype2')}, HarfBuzz {features.version('harfbuzz')})")
+
+
 def test_every_emotion_has_a_face_and_a_word_in_every_caption_set():
     assert FACE_NAMES == tuple(e.word for e in EMOTIONS_IN_ORDER) and set(FACES) == set(FACE_NAMES)
     for prefix, words in CAPTIONS.items():
@@ -50,11 +64,11 @@ def test_every_emotion_has_a_face_and_a_word_in_every_caption_set():
 def test_the_bundled_pictures_are_what_the_drawing_draws(emotion):
     """So a face drawn for a renamed emotion sits among the bundled ones without a seam."""
     with Image.open(emoticon_path(emotion, Caption.NONE)) as bundled:
-        assert _same(render_face(emotion.word), bundled)
+        assert not _difference(render_face(emotion.word), bundled)
     with Image.open(emoticon_path(emotion, Caption.ENGLISH)) as bundled:
-        assert _same(render_face(emotion.word, CAPTIONS["0"][emotion.word]), bundled)
+        assert not _difference(render_face(emotion.word, CAPTIONS["0"][emotion.word]), bundled)
     with Image.open(emoticon_path(emotion, Caption.SPANISH)) as bundled:
-        assert _same(render_face(emotion.word, CAPTIONS["3"][emotion.word]), bundled)
+        assert not _difference(render_face(emotion.word, CAPTIONS["3"][emotion.word]), bundled)
 
 
 def test_the_eight_faces_are_all_different():
