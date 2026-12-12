@@ -57,6 +57,7 @@ from ..config import (
     BUNDLED_AUDIOVISUAL,
     CLEARED_DIR,
     DEFAULT_EMOTION_TAGS,
+    DEFAULT_EXPERIMENTER,
     DEFAULT_LAYOUT,
     ExperimentSettings,
     amend_participant_id,
@@ -354,6 +355,10 @@ _TIPS = {
         "voice together, in sync. Audio only: the voice alone, as with sound files. Video only: "
         "the face, silent (the audio device isn't opened). With video, stimuli that have none "
         "are left out and counted in the reports."),
+    "present_no_video": (
+        "This folder has no videos, so its stimuli are presented as sound: there is nothing to "
+        "choose. With a folder that has videos, choose here between Audiovisual, Audio only and "
+        "Video only."),
     "volume": (
         "Digital gain applied to every clip, 0-1 (0.80 = -1.9 dB). Set the presentation level "
         "with the SPL tone (Calibration & settings...) at this same value, then leave it -- and the system "
@@ -375,8 +380,8 @@ _TIPS = {
         "Put every session option back to its default: Test with the folder's emotions (the "
         "original five, plus calm, disgusted and surprised if it has them), shuffled, up to 5 "
         "replays, full screen, faces in a circle without key numbers, English captions, the calm "
-        "gradient, no pacing, audiovisual. The folders, the experimenter, the Volume and your "
-        "names and keys for the emotions stay."),
+        "gradient, no pacing, audiovisual -- and the experimenter. The folders, the Volume and "
+        "your names and keys for the emotions stay."),
     "proceed": "Save these settings and start the session in its own window.",
 }
 
@@ -400,6 +405,19 @@ class _ReplayLimitBox(QSpinBox):
 
     def set_limit(self, limit: int) -> None:
         self.setValue(self.NO_LIMIT if limit <= 0 else min(limit, self.NO_LIMIT - 1))
+
+
+def _keeps_its_place(widget: QWidget) -> QWidget:
+    """*widget* takes its room in the layout even while hidden.
+
+    The options that only apply to some choices are hidden otherwise; without
+    this, each one coming or going changed its row's height, and with it the
+    window's -- the whole window jumped at a tick.
+    """
+    policy = widget.sizePolicy()
+    policy.setRetainSizeWhenHidden(True)
+    widget.setSizePolicy(policy)
+    return widget
 
 
 def _row(*items, stretch: bool = True) -> QWidget:
@@ -443,6 +461,8 @@ class ConfigWindow(FitsText, QWidget):
         self._by_emotion: dict[Emotion, int] = {}    # ...and how many of each emotion
         self._emotions_folder: str | None = None     # the folder the extra emotions were last ticked for
         self._emotion_names: dict[str, str] = {}     # the experimenter's names (Calibration > Emotions & keys)
+        self._present_choice = "auto"                # Present, as chosen for a folder with videos
+        self._has_video = False                      # ...which the present folder is, or isn't
         self._keys: dict[str, str] = {}              # ...and their own keys (action -> chord, core/keys.py)
         self._av_offset_ms = 0.0                # set on the command line only; kept as saved
         self.setWindowTitle("Emognition - Setup")
@@ -623,6 +643,13 @@ class ConfigWindow(FitsText, QWidget):
         for box_ in self.emotion_boxes.values():
             box_.toggled.connect(self._on_emotions_changed)
         self._on_replays_toggled(self.allow_replays.isChecked())
+        # Two lines' room for the line under the Stimulus folder, whatever it says: as
+        # tall as the label itself makes two lines (now that it is in the window, in
+        # the theme's type).
+        self.stimulus_count.ensurePolished()
+        self.stimulus_count.setText("two\nlines")
+        self.stimulus_count.setMinimumHeight(self.stimulus_count.sizeHint().height())
+        self.stimulus_count.setText("")
         self.save_dir.editingFinished.connect(self._on_save_dir_changed)
         self.audio_dir.editingFinished.connect(self._on_stimulus_dir_changed)
 
@@ -638,6 +665,9 @@ class ConfigWindow(FitsText, QWidget):
         self.audio_dir = QLineEdit()            # the stimulus folder (the setting's old name)
         self.stimulus_count = QLabel()
         self.stimulus_count.setWordWrap(True)
+        # Room for two lines, always ("16 stimuli, all with video" and where they
+        # are from): the window doesn't change size between a short line and that.
+        self.stimulus_count.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         # The sets that come with the app, as links: "Bundled examples: sound clips · audiovisual clips".
         self._bundled_sets = {"sound": ("sound clips", _bundled_audio_dir()),
                               "audiovisual": ("audiovisual clips", audiovisual_dir())}
@@ -659,6 +689,7 @@ class ConfigWindow(FitsText, QWidget):
         for label, value in _PRESENT_ITEMS:
             self.present.addItem(label, value)
         self.present.setCurrentIndex(self.present.findData("auto"))
+        self.present.currentIndexChanged.connect(self._on_present_chosen)
         self._tip(tips["present"], self.present)
         self.save_dir = QLineEdit()
         self.caption = QComboBox(); self.caption.addItems(_CAPTIONS)
@@ -686,7 +717,7 @@ class ConfigWindow(FitsText, QWidget):
         self._tip(tips["allow_replays"], self.allow_replays)
         self.max_replays = _ReplayLimitBox()
         self._tip(tips["max_replays"], self.max_replays)
-        self.replay_limit_row = _row(self.max_replays, "per trial", stretch=False)
+        self.replay_limit_row = _keeps_its_place(_row(self.max_replays, "per trial", stretch=False))
         self._tip(tips["max_replays"], self.replay_limit_row)
 
         self._tip(tips["caption"], self.caption)
@@ -713,7 +744,8 @@ class ConfigWindow(FitsText, QWidget):
         self.slideshow = QCheckBox("Slideshow")
         self._tip(tips["slideshow"], self.slideshow)
         # Its options show once it's ticked (like every option that only sometimes applies).
-        self.slideshow_options = _row(every_label, self.bg_every, trials_label, 16, self.bg_shuffle)
+        self.slideshow_options = _keeps_its_place(
+            _row(every_label, self.bg_every, trials_label, 16, self.bg_shuffle))
         self.slideshow.toggled.connect(self._on_slideshow_toggled)
         self._populate_backgrounds(SPEC_DEFAULT)
         self.background.currentIndexChanged.connect(self._on_background_changed)
@@ -818,15 +850,15 @@ class ConfigWindow(FitsText, QWidget):
             self._use_folder(self._bundled_sets[which][1])
 
     def _on_stimulus_dir_changed(self) -> None:
-        """Count the folder's stimuli; offer Present only when some have a video.
+        """Count the folder's stimuli; Present is the experimenter's only when some have a video.
 
         A folder newly chosen also sets the three extra emotions: ticked if it
         has such clips, unticked if not (the original five stay as they are).
         """
         folder = self._stimulus_folder()
         self._count_line, self._n_stimuli, n_video, self._by_emotion = folder_summary(folder)
-        self.present_label.setVisible(n_video > 0)
-        self.present.setVisible(n_video > 0)
+        self._has_video = n_video > 0
+        self._show_present()
         key = os.path.normcase(os.path.abspath(folder))
         if key != self._emotions_folder:
             self._emotions_folder = key
@@ -882,13 +914,33 @@ class ConfigWindow(FitsText, QWidget):
         self._save_settings()
 
     def _modality_value(self) -> str:
-        """The Present choice; "auto" when the folder has no videos (Present is hidden)."""
-        value = self.present.currentData()
-        return value if self.present.isVisibleTo(self) and isinstance(value, str) else "auto"
+        """The Present choice; "auto" when the folder has no videos (there is nothing to choose)."""
+        return self._present_choice if self._has_video else "auto"
 
     def _select_modality(self, value: str) -> None:
-        index = self.present.findData("auto" if value == "av" else value)
-        self.present.setCurrentIndex(max(0, index))
+        value = "auto" if value == "av" else value
+        self._present_choice = value if self.present.findData(value) >= 0 else "auto"
+        self._show_present()
+
+    def _show_present(self) -> None:
+        """Present is always there, so the window never changes size under it.
+
+        For a folder with videos it shows the experimenter's choice. For one
+        without, nothing can be chosen: it is greyed out at "Audio only" --
+        what such a folder is presented as -- and the choice is kept for the
+        next folder that has videos.
+        """
+        self.present.blockSignals(True)
+        self.present.setCurrentIndex(self.present.findData(self._present_choice if self._has_video else "audio"))
+        self.present.blockSignals(False)
+        for widget in (self.present, self.present_label):
+            widget.setEnabled(self._has_video)
+            self._tip(_TIPS["present"] if self._has_video else _TIPS["present_no_video"], widget)
+
+    def _on_present_chosen(self, *_args) -> None:
+        value = self.present.currentData()
+        if self._has_video and isinstance(value, str):
+            self._present_choice = value
 
     # -- participant IDs and unfinished sessions -------------------------------
 
@@ -1159,7 +1211,7 @@ class ConfigWindow(FitsText, QWidget):
     def settings_from_form(self) -> ExperimentSettings:
         return ExperimentSettings(
             participant=self.participant.text().strip() or next_participant_id(self._save_folder()),
-            experimenter=self.experimenter.text().strip() or "APPstaff",
+            experimenter=self.experimenter.text().strip() or DEFAULT_EXPERIMENTER,
             # The bundled clips / default save folder are stored as "" ("use the
             # default"), never as this install's absolute path: after an upgrade
             # or a move, that path would point at a stale or missing copy.
@@ -1240,20 +1292,21 @@ class ConfigWindow(FitsText, QWidget):
         return ""
 
     def _reset_settings(self) -> None:
-        """Every session option back to its default; the folders, experimenter and Volume stay."""
+        """Every session option and the experimenter back to their defaults; the folders and Volume stay."""
         choice = self._choose(
             "Reset to defaults?",
             "Every session option goes back to its default: Test with the folder's emotions, "
             "shuffled, up to 5 replays, full screen, faces in a circle without key numbers, "
-            "English captions, the calm gradient, no pacing, audiovisual.",
-            "Kept: the stimulus and save folders, the experimenter, the Volume (your SPL "
-            "calibration depends on it) and your names and keys for the emotions.",
+            f"English captions, the calm gradient, no pacing, audiovisual -- and the experimenter "
+            f"to {DEFAULT_EXPERIMENTER}.",
+            "Kept: the stimulus and save folders, the Volume (your SPL calibration depends on "
+            "it) and your names and keys for the emotions.",
             ["Reset", "Cancel"],
         )
         if choice != "Reset":
             return
         self.apply_settings(replace(
-            ExperimentSettings(), experimenter=self.experimenter.text(),
+            ExperimentSettings(),
             audio_dir=self.audio_dir.text(), save_dir=self.save_dir.text(),
             volume=self.volume.value(), emotion_names=dict(self._emotion_names),
             keys=dict(self._keys)))

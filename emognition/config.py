@@ -36,8 +36,14 @@ DEFAULT_EMOTION_TAGS: tuple[str, ...] = tuple(e.tag for e in ORIGINAL_EMOTIONS)
 # Where the answer faces go (core/layout.py): "ring" or "column" (the original).
 DEFAULT_LAYOUT = "ring"
 
-# Default playback volume (the experimenter sets this; not a participant control).
+# The command line's default playback volume (the experimenter sets it; it is not
+# a participant control). The setup window starts at full scale, 1.0: see
+# ExperimentSettings.
 DEFAULT_VOLUME = 0.8
+# Who runs the sessions, unless the setup window says otherwise (it is what the
+# window starts with, what an empty field means, and what Reset to defaults
+# puts back).
+DEFAULT_EXPERIMENTER = "MH"
 
 # Participant IDs are pre-filled BIDS style: sub-001, sub-002, ...
 ID_PREFIX = "sub-"
@@ -157,7 +163,7 @@ class ExperimentSettings:
     """
 
     participant: str = DEFAULT_PARTICIPANT
-    experimenter: str = "MH"
+    experimenter: str = DEFAULT_EXPERIMENTER
     # The stimulus folder ("" -> the bundled clips, BUNDLED_AUDIOVISUAL -> the
     # bundled audiovisual samples). Still called audio_dir in saved settings, so
     # older settings files keep working.
@@ -171,7 +177,7 @@ class ExperimentSettings:
     # Replays allowed per trial when allow_replays is on (0 = no limit).
     max_replays: int = 5
     amp_visualizer: bool = False
-    volume: float = DEFAULT_VOLUME
+    volume: float = 1.0          # full scale (the command line's own default stays DEFAULT_VOLUME)
     emotions: list[str] = field(default_factory=lambda: list(DEFAULT_EMOTION_TAGS))
     # The experimenter's own names for emotions, by emotion word ({"scared":
     # "Fearful"}); only those that differ from the built-in names (Calibration >

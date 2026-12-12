@@ -371,8 +371,8 @@ def test_a_first_run_starts_from_the_defaults(window):
     assert s.shuffle and s.fullscreen
     assert not (s.amp_visualizer or s.slideshow)
     assert (s.allow_replays, s.max_replays, s.caption, s.key_numbers) == (True, 5, "english", False)
-    assert s.experimenter == "MH" and s.background == "default"
-    assert window.present.currentData() == "auto" and window.present.currentText() == "Audiovisual (default)"
+    assert s.experimenter == "MH" and s.background == "default" and s.volume == 1.0
+    assert s.modality == "auto"
     assert [window.present.itemText(i) for i in range(window.present.count())] == [
         "Audio only", "Video only", "Audiovisual (default)"]
 
@@ -422,7 +422,7 @@ def test_clear_puts_unfinished_sessions_away_without_deleting_them(window, tmp_p
     assert window.participant.text() == "sub-005"          # a cleared session's ID stays used
 
 
-def test_reset_restores_the_defaults_but_keeps_folders_experimenter_and_volume(window, tmp_path):
+def test_reset_restores_the_defaults_and_the_experimenter_but_keeps_folders_and_volume(window, tmp_path):
     window.apply_settings(ExperimentSettings(mode="active", shuffle=False, allow_replays=False, max_replays=9,
                                              fullscreen=False, caption="spanish", slideshow=True,
                                              key_numbers=True))
@@ -434,7 +434,11 @@ def test_reset_restores_the_defaults_but_keeps_folders_experimenter_and_volume(w
     s = window.settings_from_form()
     assert (s.mode, s.shuffle, s.allow_replays, s.max_replays, s.fullscreen, s.caption, s.slideshow,
             s.key_numbers) == ("test", True, True, 5, True, "english", False, False)
-    assert (s.experimenter, s.audio_dir, s.volume) == ("Dr. K", str(tmp_path), 0.55)
+    # The experimenter goes back to the default like the options; the folders and the Volume (an SPL
+    # calibration depends on it: a reset must not make sessions louder) stay.
+    assert (s.experimenter, s.audio_dir, s.volume) == ("MH", str(tmp_path), 0.55)
+    window.experimenter.setText("   ")                                    # an empty field means the default
+    assert window.settings_from_form().experimenter == "MH"
     assert ExperimentSettings.load(window.settings_path).mode == "test"      # and saved
 
 
@@ -503,20 +507,63 @@ def _touch(folder, *names):
     return folder
 
 
-def test_the_stimulus_folder_is_counted_and_present_shows_only_for_videos(window, tmp_path):
+def test_the_stimulus_folder_is_counted_and_present_is_a_choice_only_for_videos(window, tmp_path):
+    """Present is always there (the window used to change size as it came and went). For a folder
+    without videos it is greyed out at Audio only; the choice made for videos is kept meanwhile."""
+    window.show()
     assert window.stimulus_count.text() == "10 stimuli, sound only"
-    assert not window.present.isVisibleTo(window) and window.settings_from_form().modality == "auto"
+    assert window.present.isVisibleTo(window) and not window.present.isEnabled()
+    assert window.present.currentText() == "Audio only" and window.settings_from_form().modality == "auto"
     faces = _touch(tmp_path / "faces", "01_hap_f.wav", "01_hap_f.mp4", "02_sad_m.mp4", "03_ang_f.wav")
     (faces / "dataset_description.json").write_text('{"Name": "Test faces"}')
     window.audio_dir.setText(str(faces))
     window._on_stimulus_dir_changed()
     assert window.stimulus_count.text() == "3 stimuli, 2 with video · Test faces"
-    assert window.present.isVisibleTo(window) and window.settings_from_form().modality == "auto"
+    assert window.present.isEnabled() and window.present.currentText() == "Audiovisual (default)"
+    assert window.settings_from_form().modality == "auto"
     window.present.setCurrentIndex(window.present.findData("video"))
     s = window.settings_from_form()
     assert s.modality == "video" and "--modality" in s.to_argv()
     window.apply_settings(s)                                  # remembered as chosen
     assert window.present.currentData() == "video"
+    # A folder without videos: nothing to choose, and nothing said on the command line...
+    window.bundled.linkActivated.emit("sound")
+    assert not window.present.isEnabled() and window.present.currentText() == "Audio only"
+    assert window.settings_from_form().modality == "auto"
+    # ...and back among videos the choice is what it was.
+    window.audio_dir.setText(str(faces))
+    window._on_stimulus_dir_changed()
+    assert window.present.isEnabled() and window.present.currentData() == "video"
+
+
+def test_the_window_keeps_its_size_whatever_is_ticked(app, window):
+    """Options that came and went changed their row's height, and Present its whole row: the window
+    grew at a tick or a click on a bundled set, and jumped on the screen. Every one keeps its place now,
+    and the line under the Stimulus folder always has room for two lines."""
+    window.show()
+
+    def size():
+        for _ in range(6):
+            app.processEvents()
+        return window.width(), window.height()
+
+    opened = size()
+    steps = {
+        "Slideshow ticked": lambda: window.slideshow.setChecked(True),
+        "Slideshow unticked": lambda: window.slideshow.setChecked(False),
+        "replays off": lambda: window.allow_replays.setChecked(False),
+        "replays on": lambda: window.allow_replays.setChecked(True),
+        "Practice": lambda: window._select_mode("active"),
+        "Familiarization": lambda: window._select_mode("passive"),
+        "Test": lambda: window._select_mode("test"),
+        "the audiovisual examples (two lines, Present a choice)": lambda: window.bundled.linkActivated.emit("audiovisual"),
+        "the sound examples (one line, Present greyed out)": lambda: window.bundled.linkActivated.emit("sound"),
+    }
+    for name, step in steps.items():
+        step()
+        assert size() == opened, name
+    assert window.slideshow_options.isHidden() and window.slideshow_options.sizePolicy().retainSizeWhenHidden()
+    assert window.stimulus_count.height() >= 2 * window.stimulus_count.fontMetrics().height()
 
 
 def _has_its_due(widget) -> bool:
