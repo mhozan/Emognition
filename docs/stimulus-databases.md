@@ -4,7 +4,7 @@
 
 Published databases of emotional speech and faces that work with Emognition, or can be made to. Databases marked **imports** can be turned into a folder of Emognition-named clips with *Calibration > Stimuli > Import database...* (or `scripts/import_database.py`), straight from the downloaded zip files.
 
-> Licences and access terms change. Each entry says when it was last checked; read the database's own terms before you download or use it. Emognition includes none of these databases, apart from ten RAVDESS sample clips.
+> Licences and access terms change. Each entry says when it was last checked; read the database's own terms before you download or use it. Emognition includes none of these databases, apart from sixteen RAVDESS sample clips.
 
 ## [RAVDESS](https://zenodo.org/records/1188976) — imports
 
@@ -56,7 +56,7 @@ Published databases of emotional speech and faces that work with Emognition, or 
 - **Clips:** 2,256 files: audio-only, video-only, and congruent and incongruent audiovisual clips, with voices morphed to several emotional intensities
 - **Speakers:** 12 speakers
 - **Language:** Pseudowords (four bisyllabic)
-- **Emotions:** six basic emotions and neutral
+- **Emotions:** anger, disgust, fear, happiness, sadness, surprise, and neutral
 - **Licence:** Not stated where we looked; the authors describe the files as freely available for the scientific community.
 - **Access:** Open Science Framework project. (checked 2026-12-10)
 - **Note:** Made for research with cochlear-implant users; validated with them.
@@ -93,7 +93,8 @@ Published databases of emotional speech and faces that work with Emognition, or 
 - **Clips:** Talking-face video from seven camera angles
 - **Speakers:** 60 actors and actresses
 - **Language:** English
-- **Emotions:** eight emotions at three intensities
+- **Emotions:** angry, disgust, contempt, fear, happy, sad, surprised, neutral, at three intensities
+- **Beyond Emognition's eight emotions:** contempt (such clips have no face to answer with and are left out)
 - **Licence:** A terms-of-use document in its GitHub repository (not checked here).
 - **Access:** Download links from the project; its page was down when checked. (checked 2026-12-10)
 - **Cite:** Wang K, Wu Q, Song L, Yang Z, Wu W, Qian C, He R, Qiao Y, Loy CC (2020). MEAD: A Large-scale Audio-visual Dataset for Emotional Talking-face Generation. ECCV 2020.
@@ -106,7 +107,8 @@ Published databases of emotional speech and faces that work with Emognition, or 
 - **Clips:** 145 portrayals, as audio only, face, full body or full body from the side
 - **Speakers:** 10 actors
 - **Language:** French-speaking actors; pseudo-speech
-- **Emotions:** a wide range of emotions
+- **Emotions:** 18 portrayed emotions, no neutral: joy, amusement, pride, pleasure, relief, interest, hot anger, panic fear, despair, irritation, anxiety, sadness, admiration, contempt, disgust, shame, surprise, tenderness
+- **Beyond Emognition's eight emotions:** all but joy, hot anger, panic fear, sadness, disgust and surprise (such clips have no face to answer with and are left out)
 - **Licence:** Research only, no commercial use, under signed general conditions.
 - **Access:** Send the signed conditions and a one-page project description to the Swiss Center for Affective Sciences (CISA), University of Geneva. (checked 2026-12-10)
 - **Cite:** Banziger T, Mortillaro M, Scherer KR (2012). Introducing the Geneva Multimodal Expression Corpus for Experimental Research on Emotion Perception. Emotion 12(5).
@@ -118,7 +120,8 @@ Published databases of emotional speech and faces that work with Emognition, or 
 - **Clips:** About 12 hours of audiovisual dialogues, scripted and improvised
 - **Speakers:** 10 actors, in pairs
 - **Language:** English
-- **Emotions:** categorical and dimensional labels
+- **Emotions:** neutral, happiness, sadness, anger, surprise, fear, disgust, frustration, excited, other; and dimensional ratings
+- **Beyond Emognition's eight emotions:** frustration, excited, other (such clips have no face to answer with and are left out)
 - **Licence:** No commercial use; released to academic users.
 - **Access:** Electronic release form with an academic e-mail address; reviewed by hand (3 to 5 days). (checked 2026-12-10)
 - **Note:** Conversation, not single sentences: clips would need cutting.
@@ -132,7 +135,8 @@ Published databases of emotional speech and faces that work with Emognition, or 
 - **Clips:** Audiovisual recordings of improvised dialogues
 - **Speakers:** 12 actors, in pairs
 - **Language:** English
-- **Emotions:** categorical and dimensional labels
+- **Emotions:** acted targets happy, sad, angry and neutral; raters could also choose frustrated, surprised, fear, depressed, excited, disgust or other
+- **Beyond Emognition's eight emotions:** frustrated, depressed, excited, other (raters' labels) (such clips have no face to answer with and are left out)
 - **Licence:** Academic licence agreement for internal research; sharing needs the lab's permission.
 - **Access:** Signed licence agreement with the Multimodal Signal Processing Lab, UT Dallas. (checked 2026-12-10)
 - **Note:** Conversation, not single sentences: clips would need cutting.

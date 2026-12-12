@@ -17,7 +17,7 @@ written beside every imported copy, so the citation travels with the clips.
 Licences and access terms change. Each record says when it was last checked,
 and says plainly what wasn't found rather than guessing; read a database's own
 terms before downloading or using it. Emognition includes none of these
-databases, apart from ten RAVDESS sample clips.
+databases, apart from sixteen RAVDESS sample clips.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from dataclasses import dataclass
 DISCLAIMER = (
     "Licences and access terms change. Each entry says when it was last checked; read the "
     "database's own terms before you download or use it. Emognition includes none of these "
-    "databases, apart from ten RAVDESS sample clips."
+    "databases, apart from sixteen RAVDESS sample clips."
 )
 
 
@@ -55,6 +55,10 @@ class StimulusDatabase:
     download: str = ""       # which files to get, for Emognition's purposes
     imports: bool = False    # Emognition's importer reads its file names
     notes: str = ""
+    # Emotions it labels that aren't among Emognition's eight (happy, scared,
+    # neutral, sad, angry, calm, disgusted, surprised): such clips have no face
+    # to answer with and are left out. "" when the eight cover it.
+    beyond: str = ""
 
     @property
     def doi_url(self) -> str:
@@ -146,7 +150,7 @@ DATABASES: tuple[StimulusDatabase, ...] = (
               "clips, with voices morphed to several emotional intensities",
         language="Pseudowords (four bisyllabic)",
         speakers="12 speakers",
-        emotions="six basic emotions and neutral",
+        emotions="anger, disgust, fear, happiness, sadness, surprise, and neutral",
         licence="Not stated where we looked; the authors describe the files as freely "
                 "available for the scientific community.",
         access="Open Science Framework project.",
@@ -194,7 +198,9 @@ DATABASES: tuple[StimulusDatabase, ...] = (
         media="Talking-face video from seven camera angles",
         language="English",
         speakers="60 actors and actresses",
-        emotions="eight emotions at three intensities",
+        emotions="angry, disgust, contempt, fear, happy, sad, surprised, neutral, at three "
+                 "intensities",
+        beyond="contempt",
         licence="A terms-of-use document in its GitHub repository (not checked here).",
         access="Download links from the project; its page was down when checked.",
         url="https://github.com/uniBruce/Mead",
@@ -211,7 +217,10 @@ DATABASES: tuple[StimulusDatabase, ...] = (
         media="145 portrayals, as audio only, face, full body or full body from the side",
         language="French-speaking actors; pseudo-speech",
         speakers="10 actors",
-        emotions="a wide range of emotions",
+        emotions="18 portrayed emotions, no neutral: joy, amusement, pride, pleasure, relief, "
+                 "interest, hot anger, panic fear, despair, irritation, anxiety, sadness, "
+                 "admiration, contempt, disgust, shame, surprise, tenderness",
+        beyond="all but joy, hot anger, panic fear, sadness, disgust and surprise",
         licence="Research only, no commercial use, under signed general conditions.",
         access="Send the signed conditions and a one-page project description to the Swiss "
                "Center for Affective Sciences (CISA), University of Geneva.",
@@ -228,7 +237,9 @@ DATABASES: tuple[StimulusDatabase, ...] = (
         media="About 12 hours of audiovisual dialogues, scripted and improvised",
         language="English",
         speakers="10 actors, in pairs",
-        emotions="categorical and dimensional labels",
+        emotions="neutral, happiness, sadness, anger, surprise, fear, disgust, frustration, "
+                 "excited, other; and dimensional ratings",
+        beyond="frustration, excited, other",
         licence="No commercial use; released to academic users.",
         access="Electronic release form with an academic e-mail address; reviewed by hand "
                "(3 to 5 days).",
@@ -247,7 +258,9 @@ DATABASES: tuple[StimulusDatabase, ...] = (
         media="Audiovisual recordings of improvised dialogues",
         language="English",
         speakers="12 actors, in pairs",
-        emotions="categorical and dimensional labels",
+        emotions="acted targets happy, sad, angry and neutral; raters could also choose "
+                 "frustrated, surprised, fear, depressed, excited, disgust or other",
+        beyond="frustrated, depressed, excited, other (raters' labels)",
         licence="Academic licence agreement for internal research; sharing needs the lab's "
                 "permission.",
         access="Signed licence agreement with the Multimodal Signal Processing Lab, UT Dallas.",
@@ -323,6 +336,9 @@ def databases_markdown() -> str:
         lines.append(f"- **Speakers:** {db.speakers}")
         lines.append(f"- **Language:** {db.language}")
         lines.append(f"- **Emotions:** {db.emotions}")
+        if db.beyond:
+            lines.append(f"- **Beyond Emognition's eight emotions:** {db.beyond} (such clips "
+                         "have no face to answer with and are left out)")
         lines.append(f"- **Licence:** {db.licence}")
         lines.append(f"- **Access:** {db.access} (checked {db.verified})")
         if db.download:

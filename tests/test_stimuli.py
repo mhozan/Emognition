@@ -16,7 +16,7 @@ import os
 
 import pytest
 
-from emognition.core import Emotion, Sex, parse_stimulus_filename, scan_audio_dir
+from emognition.core import ORIGINAL_EMOTIONS, Emotion, Sex, parse_stimulus_filename, scan_audio_dir
 from emognition.naming import scan_stimuli
 
 ASSETS_AUDIO = os.path.join(
@@ -76,7 +76,7 @@ def test_scan_bundled_assets():
     stimuli = scan_stimuli(ASSETS_AUDIO)
     # The repo ships 10 reference clips (5 emotions x 2 genders).
     assert len(stimuli) == 10
-    assert {s.emotion for s in stimuli} == set(Emotion)
+    assert {s.emotion for s in stimuli} == set(ORIGINAL_EMOTIONS)
     assert {s.sex for s in stimuli} == {Sex.FEMALE, Sex.MALE}
 
 

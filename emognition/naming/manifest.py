@@ -61,7 +61,7 @@ DATA_DICTIONARY: dict[str, dict] = {
                                     "or the speaker entity)."},
     "speaker": {"Description": "Speaker/actor identifier."},
     "emotion": {"Description": "Intended emotion of the recording.",
-                "Levels": {e.name.lower(): e.label for e in Emotion}},
+                "Levels": {e.word: e.default_label for e in Emotion}},
     "sex": {"Description": "Speaker sex.",
             "Levels": {"f": "Female", "m": "Male", "u": "Unknown"}},
     "language": {"Description": "Spoken language (e.g. en, zh)."},
@@ -127,20 +127,20 @@ class StimulusRecord:
 
     @property
     def recognized(self) -> bool:
-        """True if the file is usable as a stimulus: one of the five emotions, a known sex."""
+        """True if the file is usable as a stimulus: one of Emognition's emotions, a known sex."""
         return self.emotion.lower() in _EMOTION_VALUES and self.sex.lower() in _SEX_VALUES
 
     @property
     def status(self) -> str:
         """Why the file is, or isn't, a stimulus -- in the experimenter's words.
 
-        A correct name with another emotion ("calm") is told apart from a name
-        that can't be read at all: the first needs no fixing.
+        A correct name with another emotion ("contempt") is told apart from a
+        name that can't be read at all: the first needs no fixing.
         """
         if self.recognized:
             return "ok"
         if self.emotion and self.sex:
-            return f"not one of the five emotions ({self.emotion})"
+            return f"not one of Emognition's emotions ({self.emotion})"
         return "UNRECOGNIZED"
 
     def to_row(self) -> dict[str, str]:
@@ -214,7 +214,7 @@ def _record_from_filename(directory: str, name: str) -> StimulusRecord:
     )
     if not info.usable:      # a correct name, an emotion Emognition doesn't test
         record.include = False
-        record.notes = f"Not one of Emognition's five emotions ({info.emotion_word})."
+        record.notes = f"Not one of Emognition's emotions ({info.emotion_word})."
     return record
 
 

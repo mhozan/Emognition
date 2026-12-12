@@ -52,6 +52,7 @@ _TRIAL_FIELDS = [
     "video_file",      # the video shown ("" = sound only)
     "modality",        # audio | av | video
     "video_late_start_ms",  # how late the first frame came (blank without a picture)
+    "answered_with",   # mouse | key (a click's RT includes the pointer's travel)
 ]
 
 _SUMMARY_FIELDS = [
@@ -113,6 +114,7 @@ def write_trials_csv(
                 "video_file": neutralize(r.stimulus.video_filename),
                 "modality": r.modality,
                 "video_late_start_ms": _round(r.video_late_start_ms, 3),
+                "answered_with": r.answered_with,
             })
     return path
 
@@ -182,7 +184,7 @@ def write_confusion_csv(
     """Write the confusion matrix in long ("tidy") form; return the path.
 
     One row per (true emotion, chosen emotion) cell with its count and its share
-    of the row -- ready for R/pandas without reshaping a 5x5 grid.
+    of the row -- ready for R/pandas without reshaping a grid.
     """
     summary, _flags = prepare_summary(responses, summary=summary, rt_kind=rt_kind)
     with open(path, "w", newline="", encoding="utf-8") as fh:

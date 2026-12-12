@@ -102,3 +102,63 @@ def video_place(aspect: float, pixels_per_unit: float, source: tuple[int, int],
     if px_w > source[0] or px_h > source[1]:
         px_w, px_h = fit_within((px_w, px_h), source)
     return (width, height), (max(2, int(px_w) // 2 * 2), max(2, int(px_h) // 2 * 2))
+
+
+# -- the faces on a circle ---------------------------------------------------------------
+#
+# The ring layout (core/layout.py): the faces on a circle at the right of the
+# screen, every one the same distance from its centre, where the pointer is put
+# when the answer opens. What a trial shows -- the prompt, a video -- keeps the
+# rest of the screen, to the ring's left (the "stage"), as it does beside the
+# original's column. In 'height' units the screen is 1 high and ``2 *
+# half_width`` wide (1.6 for the session's own 1280 x 800 window).
+RING_RADIUS = 0.225           # the circle's centre to each face's centre
+RING_FACE = 0.15              # a face's diameter (they are round)
+RING_Y = 0.03                 # the circle's centre, level with a video's
+RING_MARGIN = 0.03            # kept clear at the screen's edge, and between the ring and the stage
+STAGE_WIDTH = 0.86            # the most a video is given (as beside the column)
+STAGE_HEIGHT = 0.66
+
+
+def ring_centre(half_width: float) -> tuple[float, float]:
+    """The circle's centre: as far right as leaves the faces clear of the screen's edge."""
+    return half_width - RING_MARGIN - RING_RADIUS - RING_FACE / 2.0, RING_Y
+
+
+def ring_positions(n: int, centre: tuple[float, float],
+                   radius: float = RING_RADIUS) -> list[tuple[float, float]]:
+    """Where *n* faces go on the circle round *centre*: the first at 12 o'clock, then clockwise.
+
+    Like a clock face, so the key numbers read round in order; every position
+    is exactly *radius* from *centre*.
+    """
+    if n <= 0:
+        return []
+    return [(centre[0] + radius * math.sin(2 * math.pi * i / n),
+             centre[1] + radius * math.cos(2 * math.pi * i / n)) for i in range(n)]
+
+
+def ring_stage(half_width: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """(centre, size) of the stage: what is left of the screen to the ring's left.
+
+    Never wider than a video is given beside the column, so a clip is the same
+    size in both layouts wherever the screen has room (16:10 and wider); on a
+    narrower screen it is as wide as fits.
+    """
+    left = -half_width + RING_MARGIN
+    right = ring_centre(half_width)[0] - RING_RADIUS - RING_FACE / 2.0 - RING_MARGIN
+    width = max(0.2, min(STAGE_WIDTH, right - left))
+    return ((left + right) / 2.0, RING_Y), (width, STAGE_HEIGHT)
+
+
+def column_layout(n: int, size: float = 0.16, spacing: float = 0.18,
+                  room: float = 0.90) -> tuple[float, float]:
+    """(face size, spacing) for *n* faces in the original's column.
+
+    Up to five faces it is the original's own (0.16 high, 0.18 apart); more are
+    drawn smaller, in proportion, so the column still fits the screen's height.
+    """
+    if n * spacing <= room:
+        return size, spacing
+    scale = room / (n * spacing)
+    return size * scale, spacing * scale

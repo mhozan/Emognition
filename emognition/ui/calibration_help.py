@@ -36,6 +36,7 @@ from ..audio.analysis import (
 from ..audio.loudness import DEFAULT_CEILING_DB, DEFAULT_TARGET_DB, NormalizationMethod
 from ..audio.preprocess import DEFAULT_PAD_S, SIDECAR_NAME, BatchPlan
 from ..audio.review import TITLES, in_sentence
+from ..core.emotions import MAX_NAME_LENGTH as _MAX_NAME
 
 # Styles for the QTextBrowser panels (Qt's rich text knows this CSS subset).
 HELP_CSS = """
@@ -75,6 +76,9 @@ TIPS: dict[str, str] = {
         "changes it except Rename legacy -> canonical; calibrated copies go to a new folder "
         "beside it."),
     "help": "Show or hide the explanations beside each tab.",
+    "use_for_sessions": (
+        "Make this folder the setup window's Stimulus folder: the next sessions play these files. "
+        "Greyed out when sessions already use this folder."),
     # Stimuli / naming
     "inspect": "Read the file names again and list what each one says. Nothing is written.",
     "write_manifest": (
@@ -96,11 +100,13 @@ TIPS: dict[str, str] = {
     "col_recording": (
         "The recording's identifier: the legacy prefix (01 in 01_ang_f.wav) or the speaker "
         "entity of a BIDS-style name."),
-    "col_emotion": "The intended emotion, read from the name (ANG/HAP/NEU/SAD/SCA, or emotion-...).",
+    "col_emotion": (
+        "The intended emotion, read from the name (ANG/HAP/NEU/SAD/SCA, CAL/DIS/SUR, or "
+        "emotion-...)."),
     "col_sex": "The speaker's sex, read from the name: f, m or u (unknown).",
     "col_status": (
         "ok: a session can play it. UNRECOGNIZED: the name can't be read; rename the file to "
-        "include it. Not one of the five emotions: the name is fine, the clip isn't used."),
+        "include it. Not one of Emognition's emotions: the name is fine, the clip isn't used."),
     "balance": (
         "Clips per emotion and speaker sex. Unequal counts let a response bias score above "
         "chance: always answering the commonest emotion is right as often as it occurs."),
@@ -175,6 +181,20 @@ TIPS: dict[str, str] = {
     "use_calibrated": (
         "Point this window at the calibrated folder: check it in Clip check, and set the SPL "
         "tone from the set you will actually present."),
+    "use_calibrated_sessions": (
+        "Use the calibrated folder for sessions: it becomes the setup window's Stimulus folder, "
+        "and this window moves to it too, so the SPL tone is set from what will be played."),
+    # Emotions
+    "emotion_name": (
+        "Your word for this emotion: shown under its face (Caption: English), in the feedback "
+        "prompts and in every report. Leave it empty for the built-in name."),
+    "emotion_face": "The face as the participant sees it with English captions.",
+    "emotion_code": "The number every report uses for this emotion. It never changes.",
+    "emotion_words": (
+        "How file names say this emotion: its word (emotion-...), its three-letter tag "
+        "(..._TAG_F.wav), and other words that are read as it."),
+    "emotion_clips": "Stimuli of this emotion in the folder above.",
+    "reset_names": "Back to the built-in names (Happy, Scared, Neutral, Sad, Angry, Calm, Disgusted, Surprised).",
     "chart": (
         "Each dot is a clip, as recorded (grey) and calibrated (purple); hover for the file. "
         "Every value is also in the table below."),
@@ -224,6 +244,9 @@ def databases_help() -> str:
         blocks.append(
             f'<p><a href="{html.escape(db.url)}"><b>{html.escape(db.name)}</b></a> &mdash; '
             f"{html.escape(db.media)}. {html.escape(db.speakers)}; {html.escape(db.language)}.<br>"
+            f"<b>Emotions:</b> {html.escape(db.emotions)}."
+            + (f" <i>Beyond Emognition's eight:</i> {html.escape(db.beyond)}." if db.beyond else "")
+            + "<br>"
             f"<b>Licence and access</b> (checked {db.verified}): {html.escape(db.licence)} "
             f"{html.escape(db.access)}<br>"
             f"<b>In Emognition:</b> {uses}"
@@ -240,22 +263,24 @@ Two schemes are understood (letter case doesn't matter):</p>
 <ul>
 <li><b>BIDS-style</b> (recommended): key-value pairs joined by "_", e.g.
 <code>speaker-01_emotion-happy_sex-f.wav</code>. Required: <code>emotion</code>
-(angry, happy, neutral, sad, scared; "fearful" is read as scared) and
-<code>sex</code> (f, m, u). Optional: <code>speaker</code>, <code>lang</code>,
+(happy, scared, neutral, sad, angry, calm, disgusted, surprised; "fearful" is
+read as scared, "disgust" as disgusted) and <code>sex</code> (f, m, u). Optional: <code>speaker</code>, <code>lang</code>,
 <code>intensity</code>, <code>sentence</code>, <code>take</code>, <code>voice</code>;
 any other key is kept.</li>
 <li><b>Legacy</b> (the MATLAB version's): <code>&lt;id&gt;_&lt;EMO&gt;_&lt;G&gt;.wav</code>
-with EMO = ANG, HAP, NEU, SAD or SCA and G = F or M, e.g. <code>01_ang_f.wav</code>.</li>
+with EMO = ANG, HAP, NEU, SAD or SCA (and CAL, DIS, SUR for the three the
+original didn't have) and G = F or M, e.g. <code>01_ang_f.wav</code>.</li>
 </ul>
 <p>A <b>video</b> is named exactly as its sound would be
 (<code>speaker-01_emotion-happy_sex-f.mp4</code>). With a sound file of the same
 name beside it, that file is its sound; without one, the video's own sound track
 is. The table lists each such stimulus once.</p>
 <p>A file that matches neither is listed as UNRECOGNIZED and never played. A
-well-formed name with another emotion (calm, disgust, surprised&hellip;) is listed
-as <i>not one of the five emotions</i>: nothing is wrong with it, it just isn't
+well-formed name with another emotion (contempt, boredom&hellip;) is listed
+as <i>not one of Emognition's emotions</i>: nothing is wrong with it, it just isn't
 used. Every recognised clip of an emotion being tested is one trial. The reports code the
-emotions 1 Happy, 2 Scared, 3 Neutral, 4 Sad, 5 Angry, as the original did.</p>
+emotions 1 Happy, 2 Scared, 3 Neutral, 4 Sad, 5 Angry, as the original did, then
+6 Calm, 7 Disgusted, 8 Surprised (the <b>Emotions</b> tab has the list, and renames them).</p>
 
 <h3>Balance</h3>
 <p>The chart counts clips per emotion and speaker sex. With equal counts,
@@ -277,8 +302,8 @@ documents itself.</p>
 names, straight from the zip files or the unpacked folders: each recording's
 video and sound file side by side
 (<code>speaker-01_emotion-angry_sex-m_intensity-normal_sentence-1_take-1.mp4</code>
-and <code>&hellip;.wav</code>). You choose spoken or sung clips, only the five
-emotions, and only recordings with video. The download is never changed;
+and <code>&hellip;.wav</code>). You choose spoken or sung clips, every emotion
+or only the original five, and only recordings with video. The download is never changed;
 <code>stimuli.tsv</code> keeps every original name (so companion data such as
 the RAVDESS landmark tracking still matches), and <code>README.md</code> and
 <code>dataset_description.json</code> carry the licence and the citation. Then
@@ -291,6 +316,59 @@ after asking. It is the only button in this window that changes the recordings
 folder: it never overwrites a file, a sound file and its video are renamed
 together or not at all, and the manifest rows follow their files.</p>
 """ + databases_help()
+
+
+# -- How it works: Emotions --------------------------------------------------
+
+def emotions_help() -> str:
+    from ..core.emotions import EMOTION_WORDS, EMOTIONS_IN_ORDER
+
+    rows = []
+    for emotion in EMOTIONS_IN_ORDER:
+        others = sorted(w for w, e in EMOTION_WORDS.items()
+                        if e is emotion and w not in (emotion.word, emotion.tag))
+        also = f" (also read: {', '.join(others)})" if others else ""
+        rows.append(f"<li><b>{int(emotion)} {emotion.default_label}</b> &mdash; "
+                    f"<code>emotion-{emotion.word}</code>, tag <code>{emotion.tag.upper()}</code>{also}</li>")
+    return f"""
+<h3>The eight emotions</h3>
+<p>The original program tested five emotions, coded 1 to 5 in every report it
+wrote. Emognition keeps those codes and adds the three that RAVDESS has beyond
+them, as 6, 7 and 8:</p>
+<ul>{''.join(rows)}</ul>
+<p>A session tests the emotions ticked in the setup window: only their clips are
+played and only their faces shown. Calm, Disgusted and Surprised are ticked for
+you when the Stimulus folder has such clips.</p>
+
+<h3>Your own names</h3>
+<p>Labs call the same category by different words &mdash; <i>fearful</i> or
+<i>afraid</i> for scared, <i>mad</i> for angry. Type your word beside an emotion
+and it is used wherever a person reads that emotion's name:</p>
+<ul>
+<li>under its face, when the setup window's Caption is <b>English</b> (in lower
+case, like the built-in words; the picture here shows it);</li>
+<li>in the Familiarization and Practice prompts ("This was: Fearful");</li>
+<li>in the experimenter's monitor and in every report: the tables, and the
+<code>true_emotion</code> and <code>chosen_emotion</code> columns of the CSV.</li>
+</ul>
+<p><b>What a name never changes:</b> the emotion's code (so data from labs that
+use different words can still be pooled by <code>true_code</code> and
+<code>chosen_code</code>), the file names, and the Spanish and Chinese captions,
+which have their own words. Each session's <code>.json</code> lists the answers
+on offer with the names in force (<code>answers</code>).</p>
+<p>A name can have {_MAX_NAME} characters; two emotions can't share one; and the
+caption type has Latin, Greek and Cyrillic letters. Names are saved with the
+setup window's settings.</p>
+
+<h3>Emotions other databases have</h3>
+<p>These eight cover RAVDESS, CREMA-D, SAVEE, eNTERFACE'05, JAVMEPS and TESS
+entirely. Some databases label emotions Emognition has no face for:
+<b>contempt</b> (MEAD, GEMEP), <b>boredom</b> (EMO-DB), <b>frustration</b> and
+<b>excitement</b> (IEMOCAP, MSP-IMPROV), and GEMEP's finer ones (amusement,
+pride, relief, interest, despair, irritation, anxiety, tenderness&hellip;). A
+clip named with one of those is listed in <b>Stimuli / naming</b> as <i>not one
+of Emognition's emotions</i> and is never played.</p>
+"""
 
 
 # -- How it works: Clip check ------------------------------------------------

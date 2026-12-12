@@ -56,8 +56,8 @@ def test_audio_dir_has_ten_reference_clips():
     assert len(wavs) == 10
 
 
-def test_the_audiovisual_samples_are_ten_ready_pairs_with_their_credit():
-    """Ten RAVDESS recordings (2 actors x 5 emotions), each a video and its sound, in step."""
+def test_the_audiovisual_samples_are_sixteen_ready_pairs_with_their_credit():
+    """Sixteen RAVDESS recordings (2 actors x 8 emotions), each a video and its sound, in step."""
     import json
 
     from emognition.audio.preprocess import folder_sources
@@ -70,7 +70,7 @@ def test_the_audiovisual_samples_are_ten_ready_pairs_with_their_credit():
     folder = audiovisual_dir()
     assert resolve_stimulus_dir(BUNDLED_AUDIOVISUAL) == folder
     stimuli = scan_stimuli(folder)
-    assert len(stimuli) == 10 and all(s.has_video and s.filename.endswith(".wav") for s in stimuli)
+    assert len(stimuli) == 16 and all(s.has_video and s.filename.endswith(".wav") for s in stimuli)
     assert sorted((s.emotion, s.sex) for s in stimuli) == sorted(
         (e, sex) for e in Emotion for sex in (Sex.MALE, Sex.FEMALE))
     assert all(not s.problem and not s.sound_in_video for s in folder_sources(folder))
@@ -78,6 +78,12 @@ def test_the_audiovisual_samples_are_ten_ready_pairs_with_their_credit():
     for credit in ("Livingstone", "Russo", "10.5281/zenodo.1188976", "CC BY-NC-SA 4.0",
                    "re-encoded", "byte-for-byte"):
         assert credit in readme
+    # Each file's original RAVDESS name is in files.tsv, which ships (stimuli.tsv is never committed).
+    import csv
+    rows = list(csv.DictReader(open(os.path.join(folder, "files.tsv"), encoding="utf-8"), delimiter="\t"))
+    assert len(rows) == 16 and all(r["source_video"].startswith("01-01-") and r["source_file"].startswith("03-01-")
+                                   for r in rows)
+    assert "files.tsv" in readme and "stimuli.tsv" not in readme
     description = read_dataset_description(folder)
     assert description["License"] == "CC-BY-NC-SA-4.0" and "RAVDESS" in source_line(description)
     assert json.loads(open(os.path.join(folder, "dataset_description.json"), encoding="utf-8").read())
@@ -120,6 +126,20 @@ def test_every_emoticon_is_a_sharp_opaque_square(caption, emotion):
         assert im.size[0] == im.size[1] >= 256
         assert im.convert("RGBA").getpixel((0, 0)) == (255, 255, 255, 255)   # white tile
 
+
+
+@pytest.mark.parametrize("caption", list(Caption))
+@pytest.mark.parametrize("emotion", list(Emotion))
+def test_every_emoticon_also_comes_as_a_round_button(caption, emotion):
+    """For the circle of faces: a white disc, clear outside it (drawn by scripts/generate_buttons.py)."""
+    from PIL import Image
+
+    path = emoticon_path(emotion, caption, shape="round")
+    assert os.path.basename(os.path.dirname(path)) == "round"
+    with Image.open(path) as im:
+        assert im.mode == "RGBA" and im.size[0] == im.size[1] >= 256
+        assert im.getpixel((1, 1))[3] == 0                                  # outside the disc
+        assert im.getpixel((im.size[0] // 2, im.size[1] // 12)) == (255, 255, 255, 255)   # on it
 
 
 def test_replay_button_is_a_sharp_tile_with_clear_corners():

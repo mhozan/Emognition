@@ -9,9 +9,9 @@
 
 """Build ``assets/audiovisual/``, Emognition's bundled audiovisual samples, from RAVDESS.
 
-Ten recordings from the RAVDESS download: actors 01 (male) and 02 (female) x
-Emognition's five emotions, statement 1 ("Kids are talking by the door"),
-normal intensity, first take. Each is a video and its separate sound file,
+Sixteen recordings from the RAVDESS download: actors 01 (male) and 02 (female) x
+its eight emotions, statement 1 ("Kids are talking by the door"), normal
+intensity, first take. Each is a video and its separate sound file,
 under Emognition's names (the database importer chooses and names them, as it
 would for any user):
 
@@ -22,8 +22,9 @@ would for any user):
 Each sample is checked against its source before anything is written --
 the same frames at the same times, the same sound track sample for sample, the
 .wav's bytes, and the sync rule a session applies -- and the numbers go into
-``files.tsv``. ``README.md`` and ``dataset_description.json`` credit the
-database and give its licence (CC BY-NC-SA 4.0) and citation.
+``files.tsv``, beside each file's original RAVDESS name. ``README.md`` and
+``dataset_description.json`` credit the database and give its licence
+(CC BY-NC-SA 4.0) and citation.
 
 Usage::
 
@@ -56,6 +57,7 @@ import soundfile as sf  # noqa: E402
 from emognition import __version__  # noqa: E402
 from emognition.audio.sync import where_sound_starts  # noqa: E402
 from emognition.core.databases import database  # noqa: E402
+from emognition.core.emotions import Emotion  # noqa: E402
 from emognition.naming.importer import (  # noqa: E402
     ImportChoices,
     Recording,
@@ -64,7 +66,6 @@ from emognition.naming.importer import (  # noqa: E402
     plan_import,
     run_import,
     scan_download,
-    write_notices,
 )
 from emognition.video import probe, read_audio  # noqa: E402
 from emognition.video.ffmpeg import run  # noqa: E402
@@ -78,9 +79,9 @@ _TIME_TOLERANCE_S = 1e-6
 
 
 def wanted(rec: Recording) -> bool:
-    """Actors 01 and 02, statement 1, normal intensity, first take, spoken, one of the five emotions."""
+    """Actors 01 and 02, statement 1, normal intensity, first take, spoken, each of the eight emotions."""
     parts = dict(rec.entities)
-    return (rec.five_emotions and not rec.sung and rec.video is not None and rec.sound is not None
+    return (rec.emotion is not None and not rec.sung and rec.video is not None and rec.sound is not None
             and parts.get("speaker") in ACTORS and parts.get("intensity") == "normal"
             and parts.get("sentence") == "1" and parts.get("take") == "1")
 
@@ -131,7 +132,7 @@ def readme(rows: list[dict]) -> str:
     return "\n".join([
         "# RAVDESS samples (audiovisual)",
         "",
-        f"Ten audiovisual recordings from **{db.full_name} ({db.name})** by {' and '.join(db.authors)}, "
+        f"Sixteen audiovisual recordings from **{db.full_name} ({db.name})** by {' and '.join(db.authors)}, "
         f"{db.url} (DOI [{db.doi}]({db.doi_url})), bundled with Emognition as a sample set.",
         "",
         "**Licence:** [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International "
@@ -141,10 +142,10 @@ def readme(rows: list[dict]) -> str:
         "licences are available from the authors.",
         "",
         "**What is here:** actors 01 (male) and 02 (female) speaking statement 1 (\"Kids are talking "
-        "by the door\") with Emognition's five emotions (RAVDESS's *fearful* is Emognition's "
-        "*scared*), at normal intensity, first take. Each recording is a video (`.mp4`) and its "
-        "sound (`.wav`) under Emognition's BIDS-style names; `stimuli.tsv` gives each file's "
-        "original RAVDESS name, and `files.tsv` the checks below.",
+        "by the door\") with RAVDESS's eight emotions (its *fearful* is Emognition's *scared*, "
+        "its *disgust* *disgusted*), at normal intensity, first take. Each recording is a video (`.mp4`) and its "
+        "sound (`.wav`) under Emognition's BIDS-style names; `files.tsv` gives each file's "
+        "original RAVDESS name and the numbers of the checks made when it was built.",
         "",
         "**What was changed:**",
         "",
@@ -179,8 +180,8 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="ravdess-") as work:
         plan = plan_import(download, database("ravdess"), ImportChoices(), work)
         plan = replace(plan, recordings=tuple(r for r in plan.recordings if wanted(r)))
-        if len(plan.recordings) != 2 * 5:
-            raise SystemExit(f"Found {len(plan.recordings)} of the 10 recordings: are both actors' "
+        if len(plan.recordings) != len(ACTORS) * len(Emotion):
+            raise SystemExit(f"Found {len(plan.recordings)} of the 16 recordings: are both actors' "
                              "video zips and the audio zip there?")
         run_import(plan)                                       # copied unchanged, under the new names
         os.makedirs(args.to, exist_ok=True)
@@ -194,13 +195,12 @@ def main(argv: list[str] | None = None) -> int:
             rows.append({"file": video_name, "sound_file": wav_name, "source_video": rec.video.name,
                          "source_file": rec.sound.name, **verify(original_video, video, original_wav, wav)})
             print(f"{video_name}: {rows[-1]['frames']} frames, {rows[-1]['video_bytes'] / 1e3:.0f} kB")
-        write_notices(replace(plan, destination=args.to))      # stimuli.tsv/.json: the original names
     with open(os.path.join(args.to, "README.md"), "w", encoding="utf-8") as fh:
         fh.write(readme(rows))
     description = dataset_description(database("ravdess"))
     description["Name"] = "RAVDESS samples for Emognition"
     description["GeneratedBy"][0]["Description"] = (
-        "Ten RAVDESS recordings, renamed: videos re-encoded (H.264, every frame and frame time kept, "
+        "Sixteen RAVDESS recordings, renamed: videos re-encoded (H.264, every frame and frame time kept, "
         "own sound copied), .wav files copied unchanged. See README.md.")
     with open(os.path.join(args.to, "dataset_description.json"), "w", encoding="utf-8") as fh:
         json.dump(description, fh, indent=2, ensure_ascii=False)

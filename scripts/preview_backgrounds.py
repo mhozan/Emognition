@@ -32,7 +32,7 @@ from PIL import Image  # noqa: E402
 from psychopy import visual  # noqa: E402
 from pyglet import gl  # noqa: E402
 
-from emognition.core import EMOTIONS_IN_ORDER, SessionMode  # noqa: E402
+from emognition.core import ORIGINAL_EMOTIONS, SessionMode  # noqa: E402
 from emognition.core.backgrounds import CALM_GRADIENT, BackgroundPlan, list_pictures  # noqa: E402
 from emognition.ui.assets import Caption, backgrounds_dir  # noqa: E402
 from emognition.ui.backgrounds import BackgroundLayer  # noqa: E402
@@ -63,7 +63,7 @@ def main() -> int:
     os.makedirs(out, exist_ok=True)
     win = visual.Window(size=(1280, 800), color=(-0.3, -0.3, -0.3), units="height",
                         fullscr=False, allowGUI=True, screen=0)
-    exp = TestExperiment(win, caption=Caption.ENGLISH, emotions=list(EMOTIONS_IN_ORDER),
+    exp = TestExperiment(win, caption=Caption.ENGLISH, emotions=list(ORIGINAL_EMOTIONS),
                          mode=SessionMode.TEST, background=BackgroundPlan())
     exp._progress_frac = 0.4
 

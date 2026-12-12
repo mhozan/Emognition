@@ -34,7 +34,7 @@ bootstrap()
 import numpy as np  # noqa: E402
 from psychopy import visual  # noqa: E402
 
-from emognition.core import EMOTIONS_IN_ORDER  # noqa: E402
+from emognition.core import ORIGINAL_EMOTIONS  # noqa: E402
 from emognition.ui.assets import Caption  # noqa: E402
 from emognition.ui.experiment_window import TestExperiment  # noqa: E402
 
@@ -43,7 +43,7 @@ def main() -> int:
     frames = int(sys.argv[1]) if len(sys.argv) > 1 else 240
     win = visual.Window(size=(1280, 800), color=(-0.3, -0.3, -0.3), units="height",
                         fullscr=False, allowGUI=True, screen=0)
-    exp = TestExperiment(win, caption=Caption.ENGLISH, emotions=list(EMOTIONS_IN_ORDER))
+    exp = TestExperiment(win, caption=Caption.ENGLISH, emotions=list(ORIGINAL_EMOTIONS))
     for _ in range(30):                       # warm up textures / labels
         exp._draw_scene(enabled=True)
         win.flip()

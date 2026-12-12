@@ -26,9 +26,15 @@ import re
 from dataclasses import asdict, dataclass, field
 
 from .core.backgrounds import DEFAULT_EVERY_N, SPEC_DEFAULT, SPEC_SLIDESHOW
+from .core.emotions import EMOTIONS_IN_ORDER, ORIGINAL_EMOTIONS
 
-# The five emotion tags, default = all selected.
-ALL_EMOTION_TAGS: tuple[str, ...] = ("hap", "sca", "neu", "sad", "ang")
+# Every emotion's tag, in report-code order (hap, sca, neu, sad, ang, cal, dis, sur).
+ALL_EMOTION_TAGS: tuple[str, ...] = tuple(e.tag for e in EMOTIONS_IN_ORDER)
+# A session tests the original five unless told otherwise. (The setup window
+# ticks calm, disgusted and surprised for a folder that has such clips.)
+DEFAULT_EMOTION_TAGS: tuple[str, ...] = tuple(e.tag for e in ORIGINAL_EMOTIONS)
+# Where the answer faces go (core/layout.py): "ring" or "column" (the original).
+DEFAULT_LAYOUT = "ring"
 
 # Default playback volume (the experimenter sets this; not a participant control).
 DEFAULT_VOLUME = 0.8
@@ -160,7 +166,13 @@ class ExperimentSettings:
     max_replays: int = 0
     amp_visualizer: bool = False
     volume: float = DEFAULT_VOLUME
-    emotions: list[str] = field(default_factory=lambda: list(ALL_EMOTION_TAGS))
+    emotions: list[str] = field(default_factory=lambda: list(DEFAULT_EMOTION_TAGS))
+    # The experimenter's own names for emotions, by emotion word ({"scared":
+    # "Fearful"}); only those that differ from the built-in names (Calibration >
+    # Emotions). Shown under the faces, in prompts and in every report.
+    emotion_names: dict[str, str] = field(default_factory=dict)
+    # The answer faces: "ring" (a circle, equal mouse travel) | "column" (the original).
+    layout: str = DEFAULT_LAYOUT
     mode: str = "test"           # "test" | "passive" | "active"
     # Participant-window background (MATLAB: "Pictures Directory", "Pics Interval",
     # "Shuffle images randomly"): "default" (the calm gradient) | "none" | a picture
@@ -226,9 +238,13 @@ class ExperimentSettings:
             argv.append("--amp-visualizer")
         if self.volume != DEFAULT_VOLUME:
             argv += ["--volume", f"{self.volume:.2f}"]
-        # Only pass an explicit subset if it isn't the full set (order-insensitive).
-        if set(self.emotions) != set(ALL_EMOTION_TAGS):
+        # Only pass the emotions if they aren't the default set (order-insensitive).
+        if set(self.emotions) != set(DEFAULT_EMOTION_TAGS):
             argv += ["--emotions", ",".join(self.emotions)]
+        for word, name in sorted(self.emotion_names.items()):
+            argv.append(f"--emotion-name={word}={name}")
+        if self.layout != DEFAULT_LAYOUT:
+            argv += ["--layout", self.layout]
         if self.mode != "test":
             argv += ["--mode", self.mode]
         if self.background_spec != SPEC_DEFAULT:

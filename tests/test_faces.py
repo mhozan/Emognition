@@ -1,0 +1,180 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2014-2026 Mohsen Hozan
+#
+# This file is part of Emognition. It is free software: you can redistribute
+# it and/or modify it under the terms of the GNU Affero General Public License
+# as published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version. See the LICENSE file.
+
+"""The emoticon faces (imaging/faces.py): one drawing for the bundled pictures and a renamed face."""
+
+import os
+
+import pytest
+from PIL import Image, ImageChops
+
+from emognition.core import EMOTIONS_IN_ORDER, Emotion, set_emotion_names
+from emognition.imaging.faces import (
+    BADGE_PAD,
+    CAPTIONS,
+    FACE_NAMES,
+    FACES,
+    LATIN_SIZE,
+    ROUND,
+    ROUND_LATIN_SIZE,
+    CaptionError,
+    caption_problem,
+    latin_caption_size,
+    render_face,
+    undrawable,
+    with_key_badge,
+)
+from emognition.ui.assets import Caption, emoticon_image, emoticon_path
+
+
+def _same(a: Image.Image, b: Image.Image) -> bool:
+    return ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox() is None
+
+
+def test_every_emotion_has_a_face_and_a_word_in_every_caption_set():
+    assert FACE_NAMES == tuple(e.word for e in EMOTIONS_IN_ORDER) and set(FACES) == set(FACE_NAMES)
+    for prefix, words in CAPTIONS.items():
+        if words is not None:
+            assert set(words) == set(FACE_NAMES), prefix
+            assert len(set(words.values())) == len(FACE_NAMES), prefix       # no two faces share a word
+    assert {c.value for c in Caption} == set(CAPTIONS)
+
+
+@pytest.mark.parametrize("emotion", list(Emotion))
+def test_the_bundled_pictures_are_what_the_drawing_draws(emotion):
+    """So a face drawn for a renamed emotion sits among the bundled ones without a seam."""
+    with Image.open(emoticon_path(emotion, Caption.NONE)) as bundled:
+        assert _same(render_face(emotion.word), bundled)
+    with Image.open(emoticon_path(emotion, Caption.ENGLISH)) as bundled:
+        assert _same(render_face(emotion.word, CAPTIONS["0"][emotion.word]), bundled)
+    with Image.open(emoticon_path(emotion, Caption.SPANISH)) as bundled:
+        assert _same(render_face(emotion.word, CAPTIONS["3"][emotion.word]), bundled)
+
+
+def test_the_eight_faces_are_all_different():
+    faces = [render_face(word, size=128) for word in FACE_NAMES]
+    for i, a in enumerate(faces):
+        for b in faces[i + 1:]:
+            assert not _same(a, b)
+
+
+def test_a_longer_word_is_set_smaller_and_a_far_too_long_one_refused():
+    assert latin_caption_size("asustado") == LATIN_SIZE                     # the bundled words fit as they are
+    assert latin_caption_size("sorprendido") == LATIN_SIZE
+    smaller = latin_caption_size("extremely surprised")
+    assert 7.5 <= smaller < LATIN_SIZE
+    with pytest.raises(CaptionError, match="too long"):
+        latin_caption_size("a name nobody could read under a small face")
+    assert render_face("surprised", "extremely surprised", 128).size == (128, 128)
+
+
+def test_letters_the_caption_type_lacks_are_named_not_drawn_as_boxes():
+    assert undrawable("grossed out é ñ я ω") == ""                          # Latin, Cyrillic, Greek
+    assert undrawable("害怕 ok") == "害怕"
+    with pytest.raises(CaptionError, match="害"):
+        render_face("scared", "害怕", 64)
+
+
+def test_a_renamed_emotion_gets_its_name_under_its_face_in_english_only():
+    assert emoticon_image(Emotion.SCARED, Caption.ENGLISH) == emoticon_path(Emotion.SCARED, Caption.ENGLISH)
+    set_emotion_names({"scared": "Fearful"})
+    drawn = emoticon_image(Emotion.SCARED, Caption.ENGLISH)
+    assert _same(drawn, render_face("scared", "fearful"))                   # lower case, like the bundled words
+    with Image.open(emoticon_path(Emotion.SCARED, Caption.ENGLISH)) as bundled:
+        assert not _same(drawn, bundled)
+    # No caption, or another language's own word: the bundled picture, whatever the name.
+    for caption in (Caption.NONE, Caption.SPANISH, Caption.MANDARIN):
+        assert emoticon_image(Emotion.SCARED, caption) == emoticon_path(Emotion.SCARED, caption)
+    assert emoticon_image(Emotion.HAPPY, Caption.ENGLISH) == emoticon_path(Emotion.HAPPY, Caption.ENGLISH)
+
+
+def test_the_key_badge_sits_on_a_canvas_with_the_face_in_its_middle():
+    with Image.open(emoticon_path(Emotion.HAPPY, Caption.NONE)) as tile:
+        tile = tile.convert("RGB")
+    badged = emoticon_image(Emotion.HAPPY, Caption.NONE, key="1")
+    side, pad = tile.size[0], round(tile.size[0] * BADGE_PAD)
+    assert badged.mode == "RGBA" and badged.size == (side + 2 * pad, side + 2 * pad)
+    assert badged.getpixel((2, badged.size[1] - 2))[3] == 0                 # the margin is transparent
+    assert badged.getpixel((pad + side // 2, pad + side - 4)) == (255, 255, 255, 255)   # the tile, untouched
+    # The face itself is unchanged away from the badge's corner.
+    inner = badged.crop((pad + side // 4, pad + side // 4, pad + side, pad + side))
+    assert _same(inner, tile.crop((side // 4, side // 4, side, side)))
+    # ...and the corner carries the badge: dark, opaque, reaching past the tile.
+    assert badged.getpixel((pad - 8, pad + 6))[3] == 255
+    assert _same(with_key_badge(tile, "1"), badged) and not _same(with_key_badge(tile, "2"), badged)
+
+
+# -- the round button (the circle of faces) ---------------------------------------------------
+
+@pytest.mark.parametrize("emotion", list(Emotion))
+def test_the_bundled_round_buttons_are_what_the_drawing_draws(emotion):
+    for caption, prefix in ((Caption.NONE, None), (Caption.ENGLISH, "0"), (Caption.SPANISH, "3")):
+        text = CAPTIONS[prefix][emotion.word] if prefix else None
+        with Image.open(emoticon_path(emotion, caption, shape="round")) as bundled:
+            drawn = render_face(emotion.word, text, shape=ROUND)
+            assert bundled.mode == drawn.mode == "RGBA" and bundled.size == drawn.size
+            assert ImageChops.difference(bundled, drawn).getbbox() is None       # alpha too
+
+
+def test_a_round_button_is_a_white_disc_clear_outside_it():
+    button = render_face("happy", "happy", 256, shape=ROUND)
+    assert button.getpixel((2, 2))[3] == 0 and button.getpixel((253, 253))[3] == 0      # the corners
+    assert button.getpixel((128, 20)) == (255, 255, 255, 255)                          # the disc
+    assert button.getpixel((128, 128))[3] == 255
+    # The same face as on the tile: only where it stands differs.
+    assert not _same(button, render_face("sad", "happy", 256, shape=ROUND))
+    assert _same(render_face("happy", None, 256, shape=ROUND), render_face("happy", "", 256, shape=ROUND))
+
+
+def test_a_word_has_less_room_in_the_round_button_than_under_the_tile():
+    assert latin_caption_size("asustado", shape=ROUND) == ROUND_LATIN_SIZE
+    assert latin_caption_size("sorprendido", shape=ROUND) < ROUND_LATIN_SIZE         # set a touch smaller
+    assert latin_caption_size("extremely surprised") < LATIN_SIZE                    # fits under the tile...
+    with pytest.raises(CaptionError, match="too long"):
+        latin_caption_size("extremely surprised", shape=ROUND)                       # ...not in the disc
+    # A name must fit both shapes: the experimenter may switch layouts.
+    assert caption_problem("fearful") == "" and caption_problem("grossed out") == ""
+    assert "too long" in caption_problem("extremely surprised")
+    assert "has no" in caption_problem("害怕")
+
+
+def test_a_renamed_emotion_gets_its_name_in_the_round_button_too():
+    set_emotion_names({"scared": "Fearful"})
+    drawn = emoticon_image(Emotion.SCARED, Caption.ENGLISH, shape="round")
+    assert drawn.mode == "RGBA" and _same(drawn, render_face("scared", "fearful", shape=ROUND))
+    assert emoticon_image(Emotion.HAPPY, Caption.ENGLISH, shape="round") == emoticon_path(
+        Emotion.HAPPY, Caption.ENGLISH, shape="round")
+    assert emoticon_path(Emotion.HAPPY, Caption.ENGLISH, shape="round").endswith(
+        os.path.join("images", "round", "0happy.png"))
+
+
+def test_the_round_buttons_key_badge_sits_on_its_rim():
+    with Image.open(emoticon_path(Emotion.HAPPY, Caption.NONE, shape="round")) as im:
+        button = im.convert("RGBA")
+    badged = emoticon_image(Emotion.HAPPY, Caption.NONE, key="3", shape="round")
+    side, pad = button.size[0], round(button.size[0] * BADGE_PAD)
+    assert badged.size == (side + 2 * pad, side + 2 * pad)
+    assert badged.getpixel((2, 2))[3] == 0                                    # the canvas's corner: clear
+    assert badged.getpixel((pad + side // 2, pad + side // 2))[3] == 255      # the button, in the middle
+    # Up and to the left of the centre, on the rim: the badge (dark, opaque).
+    reach = round(0.49 * side * 0.94 / 2 ** 0.5)
+    centre = pad + side // 2 - reach                    # the badge's centre (where its number is)
+    r, g, b, a = badged.getpixel((centre - 28, centre - 28))      # its ground, beside the number
+    assert a == 255 and max(r, g, b) < 100
+    assert badged.getpixel((centre, centre))[3] == 255
+    # ...and the opposite side of the rim has none.
+    assert badged.getpixel((pad + side // 2 + reach + 28, pad + side // 2 + reach + 28))[3] == 0
+
+
+def test_the_replay_button_comes_round_as_well():
+    from emognition.ui.assets import replay_button_path
+
+    with Image.open(replay_button_path("round")) as im:
+        assert im.mode == "RGBA" and im.size[0] == im.size[1] >= 256
+        assert im.getpixel((3, 3))[3] == 0 and im.getpixel((im.size[0] // 2, 20))[3] == 255
+    assert replay_button_path() != replay_button_path("round")

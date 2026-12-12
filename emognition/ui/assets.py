@@ -27,7 +27,9 @@ filename (a quirk we inherit from the original MATLAB assets):
     "3happy.png"  -> Spanish caption     (new)
 
 They are drawn by ``scripts/generate_buttons.py`` (512 px, from the original
-artwork's measured geometry); edit and re-run that, not the PNGs.
+artwork's measured geometry; ``emognition/imaging/faces.py`` holds the drawing);
+edit and re-run that, not the PNGs. A face whose emotion the experimenter has
+renamed is drawn afresh, with that name (:func:`emoticon_image`).
 """
 
 from __future__ import annotations
@@ -93,13 +95,46 @@ def _image(name: str) -> str:
     return os.path.join(assets_root(), "images", name)
 
 
-def emoticon_path(emotion: Emotion, caption: Caption = Caption.NONE) -> str:
+def emoticon_path(emotion: Emotion, caption: Caption = Caption.NONE, *, shape: str = "tile") -> str:
     """Path to the emoticon button image for *emotion* in the given caption style.
 
     Example: ``emoticon_path(Emotion.HAPPY, Caption.ENGLISH)`` -> ".../0happy.png".
+    ``shape="round"`` gives the round button (for the circle of faces), which
+    lives in ``images/round``; the default is the original's square tile.
     """
     # Emotion.name is "HAPPY"; the files are lowercase "happy" etc.
-    return _image(f"{caption.value}{emotion.name.lower()}.png")
+    name = f"{caption.value}{emotion.name.lower()}.png"
+    return _image(os.path.join("round", name) if shape == "round" else name)
+
+
+def emoticon_image(emotion: Emotion, caption: Caption = Caption.NONE, *, key: str = "",
+                   shape: str = "tile"):
+    """What to draw for *emotion*'s button: a bundled picture's path, or a picture made now.
+
+    The bundled pictures cover every face, in both shapes (the square tile and
+    the ``"round"`` button) and every caption set. Two things need a picture of
+    their own (imaging/faces.py draws both): an emotion the experimenter has
+    **renamed**, under English captions -- its name goes under the face, in
+    lower case like the bundled words -- and the ring layout's **key badge**
+    (*key*: the number on it; the picture is then the face on a slightly larger
+    transparent canvas, see ``with_key_badge``).
+
+    Raises:
+        CaptionError: for a name that can't be drawn under a face.
+    """
+    renamed = caption is Caption.ENGLISH and emotion.label != emotion.default_label
+    if not renamed and not key:
+        return emoticon_path(emotion, caption, shape=shape)
+    from PIL import Image
+
+    from ..imaging.faces import render_face, with_key_badge
+
+    if renamed:
+        tile = render_face(emotion.word, emotion.label.lower(), shape=shape)
+    else:
+        with Image.open(emoticon_path(emotion, caption, shape=shape)) as im:
+            tile = im.convert("RGBA" if shape == "round" else "RGB")
+    return with_key_badge(tile, key, shape=shape) if key else tile
 
 
 def background_path() -> str:
@@ -137,9 +172,9 @@ def ui_icon_path(name: str) -> str:
     return _image(os.path.join("ui", f"{name}.png"))
 
 
-def replay_button_path() -> str:
-    """The replay-button icon (shown after each clip when replays are allowed)."""
-    return _image("replaybutton.png")
+def replay_button_path(shape: str = "tile") -> str:
+    """The replay-button icon (shown after each clip when replays are allowed): square, or ``"round"``."""
+    return _image(os.path.join("round", "replaybutton.png") if shape == "round" else "replaybutton.png")
 
 
 def default_save_dir() -> str:

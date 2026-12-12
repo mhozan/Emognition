@@ -229,7 +229,7 @@ def test_the_trial_csv_ends_with_the_video_columns(folder, tmp_path):
     path, _summary = write_csv_report(responses, str(tmp_path / "r.csv"))
     with open(path, newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
-    assert list(rows[0])[-3:] == ["video_file", "modality", "video_late_start_ms"]
+    assert list(rows[0])[-4:] == ["video_file", "modality", "video_late_start_ms", "answered_with"]
     assert (rows[0]["video_file"], rows[0]["modality"], rows[0]["video_late_start_ms"]) == (
         "b_sad_m.mkv", "av", "0.123")
     assert (rows[1]["video_file"], rows[1]["modality"], rows[1]["video_late_start_ms"]) == ("", "audio", "")

@@ -239,18 +239,23 @@ def test_fearful_is_scared_and_other_emotions_are_named_not_unrecognized(tmp_pat
 
     assert parse_any("speaker-01_emotion-fearful_sex-f.wav").emotion is Emotion.SCARED
     assert parse_any("emotion-fear_sex-m.wav").emotion is Emotion.SCARED
-    calm = describe_name("speaker-01_emotion-calm_sex-f.wav")
-    assert calm is not None and not calm.usable and calm.emotion_word == "calm"
-    assert parse_any("speaker-01_emotion-calm_sex-f.wav") is None       # never a trial
+    # The databases' words for the three newer emotions are read too.
+    assert parse_any("speaker-01_emotion-calm_sex-f.wav").emotion is Emotion.CALM
+    assert parse_any("speaker-01_emotion-disgust_sex-f.wav").emotion is Emotion.DISGUSTED
+    assert parse_any("speaker-01_emotion-surprise_sex-f.wav").emotion is Emotion.SURPRISED
+    assert parse_any("speaker-01_emotion-surprised_sex-f.wav").emotion is Emotion.SURPRISED
+    contempt = describe_name("speaker-01_emotion-contempt_sex-f.wav")
+    assert contempt is not None and not contempt.usable and contempt.emotion_word == "contempt"
+    assert parse_any("speaker-01_emotion-contempt_sex-f.wav") is None   # never a trial
     assert describe_name("01_hap_m.wav").scheme == "legacy"
     assert describe_name("notes.wav") is None
 
-    _touch(tmp_path, "speaker-01_emotion-calm_sex-f.wav", "speaker-01_emotion-sad_sex-f.wav", "notes.wav")
+    _touch(tmp_path, "speaker-01_emotion-contempt_sex-f.wav", "speaker-01_emotion-sad_sex-f.wav", "notes.wav")
     by_name = {r.filename: r for r in build_manifest(str(tmp_path))}
     assert by_name["speaker-01_emotion-sad_sex-f.wav"].status == "ok"
-    calm_row = by_name["speaker-01_emotion-calm_sex-f.wav"]
-    assert calm_row.status == "not one of the five emotions (calm)"
-    assert not calm_row.recognized and not calm_row.include and "calm" in calm_row.notes
+    other = by_name["speaker-01_emotion-contempt_sex-f.wav"]
+    assert other.status == "not one of Emognition's emotions (contempt)"
+    assert not other.recognized and not other.include and "contempt" in other.notes
     assert by_name["notes.wav"].status == "UNRECOGNIZED"
     # ...and a rename leaves a clip it can't use alone.
     assert canonical_rename_plan(build_manifest(str(tmp_path))) == []

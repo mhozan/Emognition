@@ -38,7 +38,7 @@ import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from .emotions import Emotion, EMOTIONS_IN_ORDER, SEXES_IN_ORDER, Sex
+from .emotions import Emotion, EMOTIONS_IN_ORDER, ORIGINAL_EMOTIONS, SEXES_IN_ORDER, Sex
 from .responses import Response
 
 # Default reaction-time basis for the reported means. The legacy reactiontime.m
@@ -46,14 +46,30 @@ from .responses import Response
 DEFAULT_RT_KIND = "offset"
 
 
-def confusion_matrix(responses: Sequence[Response]) -> list[list[int]]:
-    """Build the 5x5 confusion matrix ``matrix[true][responded]``.
+def emotions_scored(responses: Sequence[Response]) -> tuple[Emotion, ...]:
+    """The emotions a session's tables cover, in code order.
 
-    Rows and columns follow :data:`core.EMOTIONS_IN_ORDER`
-    (Happy, Scared, Neutral, Sad, Angry). Unanswered trials are ignored.
+    Always the original five -- the original's reports had those five rows and
+    columns whatever was tested, and a session of the five must keep that
+    layout -- plus calm, disgusted or surprised when one was played or chosen.
     """
-    pos = {emo: i for i, emo in enumerate(EMOTIONS_IN_ORDER)}
-    matrix = [[0] * 5 for _ in range(5)]
+    seen = {r.true_emotion for r in responses} | {r.responded for r in responses}
+    return tuple(e for e in EMOTIONS_IN_ORDER if e in ORIGINAL_EMOTIONS or e in seen)
+
+
+def confusion_matrix(
+    responses: Sequence[Response], order: Sequence[Emotion] | None = None,
+) -> list[list[int]]:
+    """Build the confusion matrix ``matrix[true][responded]``.
+
+    Rows and columns follow *order* (default: :func:`emotions_scored` -- Happy,
+    Scared, Neutral, Sad, Angry, then any of the other three that took part: a
+    session of the original five gives the original's 5x5). Unanswered trials
+    are ignored.
+    """
+    order = emotions_scored(responses) if order is None else tuple(order)
+    pos = {emo: i for i, emo in enumerate(order)}
+    matrix = [[0] * len(order) for _ in order]
     for r in responses:
         if r.responded is None:
             continue
@@ -202,23 +218,24 @@ def summarize(
         A :class:`SessionSummary` with the confusion matrix plus per-emotion,
         per-sex, and total :class:`GroupStats`.
     """
+    order = emotions_scored(responses)
     per_emotion = {
         emo: _group_stats([r for r in responses if r.true_emotion is emo], rt_kind)
-        for emo in EMOTIONS_IN_ORDER
+        for emo in order
     }
     per_sex = {
         s: _group_stats([r for r in responses if r.sex is s], rt_kind)
         for s in SEXES_IN_ORDER
     }
-    confusion = confusion_matrix(responses)
+    confusion = confusion_matrix(responses, order)
     return SessionSummary(
         confusion=confusion,
-        emotion_order=EMOTIONS_IN_ORDER,
+        emotion_order=order,
         per_emotion=per_emotion,
         per_sex=per_sex,
         total=_group_stats(responses, rt_kind),
         rt_kind=rt_kind,
-        unbiased_hit_rate=dict(zip(EMOTIONS_IN_ORDER, unbiased_hit_rates(confusion))),
+        unbiased_hit_rate=dict(zip(order, unbiased_hit_rates(confusion))),
         kappa=cohen_kappa(confusion),
         confusion_pct=row_percentages(confusion),
     )

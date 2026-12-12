@@ -14,6 +14,8 @@ in Emognition2.m) is:
 
     Any filename that ends with the pattern   ..._EMO_G.wav
         EMO -> one of {ANG, HAP, SAD, NEU, SCA}   (case-insensitive)
+               (and CAL, DIS, SUR for calm, disgusted and surprised, which the
+               original didn't have)
         G   -> F, M, or U  (female / male / unknown, case-insensitive)
     Everything preceding the trailing "_EMO_G.wav" is captured as the free-form
     ``recording_id`` (a speaker/take label), so "01_ang_f.wav" -> id "01" and
@@ -44,8 +46,8 @@ MEDIA_EXTENSIONS: tuple[str, ...] = AUDIO_EXTENSIONS + VIDEO_EXTENSIONS
 # Match the trailing  _EMO_G.<ext>  ending. Everything before the matched portion
 # is the free-form recording id. Example matches: "_ang_f.wav", "_HAP_M.mp4".
 _PATTERN = re.compile(
-    r"_(?P<emo>ang|hap|sad|neu|sca)_(?P<sex>[fmu])(?:%s)$"
-    % "|".join(re.escape(ext) for ext in MEDIA_EXTENSIONS),
+    r"_(?P<emo>%s)_(?P<sex>[fmu])(?:%s)$"
+    % ("|".join(sorted(TAG_TO_EMOTION)), "|".join(re.escape(ext) for ext in MEDIA_EXTENSIONS)),
     re.IGNORECASE,
 )
 

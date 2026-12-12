@@ -33,7 +33,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 
-from ..core import EMOTIONS_IN_ORDER, SEXES_IN_ORDER, Response, RtFlag, SessionSummary
+from ..core import SEXES_IN_ORDER, Response, RtFlag, SessionSummary, emotions_scored
 from ..core.scoring import DEFAULT_RT_KIND, GroupStats
 from .common import (
     EXTRA_STAT_COLUMNS,
@@ -118,7 +118,7 @@ def _write_session_info(
 
 
 def _write_confusion(ws: Worksheet, summary: SessionSummary) -> None:
-    """5x5 confusion matrix, rows = true emotion, cols = chosen emotion."""
+    """The confusion matrix (5x5 for the original five), rows = true emotion, cols = chosen emotion."""
     labels = [e.label for e in summary.emotion_order]
     corner = ws.cell(row=1, column=1, value="true \\ chosen")
     _header(corner)
@@ -224,9 +224,10 @@ def _write_pressed_keys(
         ws.cell(row=i + 1, column=8, value=r.n_replays)
         ws.cell(row=i + 1, column=9, value=RT_FLAG_LABEL[flag] or None)
 
-    # Legend (column K), explaining the integer codes used above.
+    # Legend (column K), explaining the integer codes used above: the original
+    # five, as the original wrote them, plus any other emotion in this session.
     _header(ws.cell(row=1, column=11, value="Legend"))
-    for k, emo in enumerate(EMOTIONS_IN_ORDER, start=2):
+    for k, emo in enumerate(emotions_scored(responses), start=2):
         ws.cell(row=k, column=11, value=f"{int(emo)}: {emo.label}")
 
     ws.column_dimensions["B"].width = 18

@@ -57,11 +57,12 @@ def _selfcheck() -> int:
         # without PyObjC would only fail once the participant's window opens.
         import psychopy.visual.backends.pygletbackend  # noqa: F401
 
-    from .core import scan_audio_dir  # noqa: F401
+    from .core import EMOTIONS_IN_ORDER, scan_audio_dir  # noqa: F401
     from .core.backgrounds import CALM_GRADIENT, list_pictures
     from .imaging import render_background
+    from .imaging.faces import render_face, with_key_badge
     from .reports import write_html_report  # noqa: F401
-    from .ui.assets import audio_dir, backgrounds_dir
+    from .ui.assets import Caption, audio_dir, backgrounds_dir, emoticon_path
     from .ui.experiment_window import TestExperiment  # noqa: F401
     # The experimenter's Qt windows are imported too -- never opened: a Qt window
     # and the PsychoPy one must not share a process -- so a bundle missing a module
@@ -81,6 +82,16 @@ def _selfcheck() -> int:
         _image, problem = render_background(source, (64, 36))
         if problem:
             raise RuntimeError(problem)
+    # Every emotion has its face in both shapes and every caption set; and a renamed emotion's
+    # face -- drawn at run time, in the Noto Sans Bold that ships with PsychoPy --
+    # can be drawn from inside the bundle.
+    missing = [path for e in EMOTIONS_IN_ORDER for c in Caption for shape in ("tile", "round")
+               if not os.path.exists(path := emoticon_path(e, c, shape=shape))]
+    if missing:
+        raise RuntimeError(f"face pictures missing: {', '.join(missing)}")
+    for shape in ("tile", "round"):
+        if with_key_badge(render_face("scared", "fearful", 64, shape=shape), "2", shape=shape).size != (80, 80):
+            raise RuntimeError("a renamed face could not be drawn")
     ffmpeg, n_av = _selfcheck_video()
     print(f"Emognition {__version__} self-check OK "
           f"(python {sys.version.split()[0]}, PTB audio, {n_clips} bundled clips, "
@@ -215,6 +226,16 @@ def _timing_rows(seed: int, timing: dict) -> dict[str, str]:
                                         f"({video.get('late_refreshes', 0)} late refreshes)")
         if video.get("av_offset_ms"):
             rows["Sound after picture"] = f"{video['av_offset_ms']:+.1f} ms (set)"
+    pointer = timing.get("pointer") or {}
+    if pointer.get("mouse_answers"):
+        # The circle's promise -- every face equally far -- holds for an answer
+        # that began with the pointer at its centre: say how many did, and how.
+        row = (f"{pointer.get('from_centre', 0)} of {pointer['mouse_answers']} mouse answers "
+               "began at the circle's centre")
+        if pointer.get("by_click"):
+            row += (" (this system doesn't let a program move the pointer: the participant "
+                    "clicked a button at the centre before each clip)")
+        rows["Pointer start"] = row
     return rows
 
 
@@ -294,10 +315,20 @@ _RESUME_KEEP = frozenset({"resume", "screen", "fullscreen", "no_begin"})
 
 
 def _apply_saved_settings(args: argparse.Namespace, saved: dict) -> None:
-    """Resume with the interrupted session's own settings (participant, mode, ...)."""
+    """Resume with the interrupted session's own settings (participant, mode, ...).
+
+    A log written before a setting existed gets what sessions did then, not
+    today's default: the faces in the original's column, the built-in names.
+    """
+    from .core.layout import LEGACY_LAYOUT
+
     for key, value in saved.items():
         if key not in _RESUME_KEEP and hasattr(args, key):
             setattr(args, key, value)
+    if "layout" not in saved:
+        args.layout = LEGACY_LAYOUT.value
+    if "emotion_name" not in saved:
+        args.emotion_name = None
 
 
 def _stimuli_from_paths(paths: list[str], folder: str, videos: list[str] | None = None):
@@ -434,6 +465,7 @@ def _run_session(args: argparse.Namespace) -> int:
         _apply_saved_settings(args, resume_header.get("settings", {}))
     try:
         emotions = _parse_emotions(args.emotions)
+        _use_emotion_names(args.emotion_name, emotions, args.caption)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -450,6 +482,7 @@ def _run_session(args: argparse.Namespace) -> int:
 
     from .core import SessionMode, build_trial_list
     from .core.backgrounds import resolve_background
+    from .core.layout import AnswerLayout
     from .core.playback import Modality
     from .io.autosave import PARTIAL_SUFFIX
     from .playlist import media_record, presentable, resolve_modality
@@ -495,7 +528,7 @@ def _run_session(args: argparse.Namespace) -> int:
             print(str(exc), file=sys.stderr)
             return 2
     if not trials:
-        chosen = ", ".join(e.label for e in emotions) if emotions else "the selected emotions"
+        chosen = ", ".join(e.label for e in emotions)
         print(f"No stimuli in {stimulus_folder} match {chosen}; nothing to present.", file=sys.stderr)
         return 1
     remaining = trials[len(done):]
@@ -529,6 +562,7 @@ def _run_session(args: argparse.Namespace) -> int:
     media = [*(saved_media or [])[:len(done)], *(media_record(p) for p in playbacks or [])] or None
 
     mode = SessionMode(args.mode)
+    layout = AnswerLayout(args.layout)
     launched = datetime.now()
     log = None
     aborted = False
@@ -552,8 +586,10 @@ def _run_session(args: argparse.Namespace) -> int:
                 "index": index,
                 "total": total,
                 "emotion": response.true_emotion.name.lower(),
+                "emotion_label": response.true_emotion.label,       # the experimenter's name for it
                 "sex": response.sex.name.lower(),
                 "responded": response.responded.name.lower() if response.responded else None,
+                "responded_label": response.responded.label if response.responded else None,
                 "correct": response.is_correct,
                 "rt_ms": round(response.rt_offset * 1000) if response.rt_offset is not None else None,
                 "attempts": response.n_attempts,
@@ -589,6 +625,7 @@ def _run_session(args: argparse.Namespace) -> int:
             break_every=args.break_every,
             modality=modality,
             av_offset=args.av_offset_ms / 1000.0,
+            layout=layout,
         )
         experiment.on_status = _emit             # "paused" / "resumed" -> the monitor
         # A resumed session tells the monitor what's already done, so its trial
@@ -675,6 +712,7 @@ def _run_session(args: argparse.Namespace) -> int:
         mode=label,
         audio_folder=stimulus_folder,
         presentation=_presentation_label(modality, left_out),
+        answer_layout=layout.label,
         stimulus_source=source_line(description),
         background=plan.describe(),
         started_at=started, finished_at=finished_at,
@@ -700,6 +738,11 @@ def _run_session(args: argparse.Namespace) -> int:
         "modality": modality.value,
         "modality_requested": args.modality,
         "stimuli_left_out": left_out,
+        # The answers on offer, in key order (1..N), under the names the
+        # participant and these reports saw; and how the faces were arranged.
+        "answers": [{"key": i, "code": int(e), "emotion": e.word, "name": e.label}
+                    for i, e in enumerate(sorted(emotions, key=int), start=1)],
+        "answer_layout": layout.value,
         "media": media,
         "av_offset_ms": args.av_offset_ms,
         "stimulus_source": description,
@@ -739,33 +782,61 @@ def _caption_value(choice: str) -> str:
 
 
 def _parse_emotions(spec: str | None):
-    """Parse a comma-separated emotion list into Emotions, or None for all five.
+    """Parse a comma-separated emotion list into Emotions (default: the original five).
 
     Accepts the 3-letter tags (``hap,sad``) and the full names (``happy,sad``),
-    in any letter case. Raises ValueError naming anything it doesn't recognise:
-    silently dropping an entry would quietly change which emotions are tested.
+    in any letter case, and ``all`` for all eight. Raises ValueError naming
+    anything it doesn't recognise: silently dropping an entry would quietly
+    change which emotions are tested.
     """
-    if not spec or not spec.strip():
-        return None
-    from .core import EMOTIONS_IN_ORDER, TAG_TO_EMOTION
+    from .core import EMOTIONS_IN_ORDER, ORIGINAL_EMOTIONS, emotion_from_word
 
-    aliases = dict(TAG_TO_EMOTION)
-    aliases.update({e.label.lower(): e for e in EMOTIONS_IN_ORDER})
+    if not spec or not spec.strip():
+        return list(ORIGINAL_EMOTIONS)
     chosen, unknown = [], []
     for item in (t.strip().lower() for t in spec.split(",")):
         if not item:
             continue
-        emotion = aliases.get(item)
+        if item == "all":
+            chosen.extend(e for e in EMOTIONS_IN_ORDER if e not in chosen)
+            continue
+        emotion = emotion_from_word(item)
         if emotion is None:
             unknown.append(item)
         elif emotion not in chosen:
             chosen.append(emotion)
     if unknown:
         raise ValueError(
-            f"Unknown emotion(s): {', '.join(unknown)}. Use hap, sca, neu, sad, ang "
-            "(or happy, scared, neutral, sad, angry)."
+            f"Unknown emotion(s): {', '.join(unknown)}. Use "
+            + ", ".join(e.tag for e in EMOTIONS_IN_ORDER) + " (or "
+            + ", ".join(e.word for e in EMOTIONS_IN_ORDER) + "), or all."
         )
-    return chosen or None
+    return chosen or list(ORIGINAL_EMOTIONS)
+
+
+def _use_emotion_names(pairs: "list[str] | None", emotions, caption: str) -> None:
+    """Put the experimenter's names for emotions (``--emotion-name scared=Fearful``) in force.
+
+    Raises ValueError -- before any window opens -- for a pair that can't be
+    read, a name two emotions would share, or (with English captions, where
+    the name goes under the face) one that can't be drawn there.
+    """
+    from .core import set_emotion_names
+
+    names: dict[str, str] = {}
+    for pair in pairs or []:
+        word, sep, name = str(pair).partition("=")
+        if not sep or not word.strip():
+            raise ValueError(f"--emotion-name wants EMOTION=NAME (e.g. scared=Fearful), not {pair!r}.")
+        names[word.strip()] = name
+    set_emotion_names(names)
+    if caption == "english":
+        from .imaging.faces import caption_problem
+
+        for emotion in emotions:
+            problem = caption_problem(emotion.label.lower()) if emotion.label != emotion.default_label else ""
+            if problem:
+                raise ValueError(problem)
 
 
 def _open_config_ui() -> int:
@@ -963,8 +1034,17 @@ def build_parser() -> argparse.ArgumentParser:
                         help="start the sound MS ms after a video's first frame is sent, to "
                              "make up for a display's own lag if you measured it (default 0)")
     parser.add_argument("--emotions", default=None,
-                        help="comma-separated emotion tags to test, e.g. hap,sad,ang "
-                             "(default: all five)")
+                        help="comma-separated emotions to test, by tag or name, e.g. hap,sad,ang "
+                             "or happy,calm,surprised; 'all' for all eight (default: the "
+                             "original five: hap,sca,neu,sad,ang)")
+    parser.add_argument("--emotion-name", action="append", default=None, metavar="EMOTION=NAME",
+                        help="call an emotion by your own word, e.g. scared=Fearful (repeat for "
+                             "more): shown under the faces (English captions), in prompts and "
+                             "in every report; codes and file names don't change")
+    parser.add_argument("--layout", choices=["ring", "column"], default="ring",
+                        help="the answer faces: ring (default: on a circle, the pointer put at "
+                             "its centre when the answer opens, so every face is equally far) "
+                             "or column (the original's column on the right)")
     parser.add_argument("--caption", choices=["none", "english", "mandarin", "spanish"],
                         default="none", help="emoticon caption language (default: none)")
     parser.add_argument("--fullscreen", action="store_true",

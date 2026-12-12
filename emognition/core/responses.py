@@ -60,6 +60,10 @@ class Response:
         video_late_start_ms: For a trial with a picture, how late its first
             frame reached the screen against the time it was scheduled for
             (one refresh, ~17 ms, means a missed refresh). ``None`` otherwise.
+        answered_with: ``"mouse"`` (a click on a face) or ``"key"`` (a number
+            key): a click's reaction time includes the pointer's travel to the
+            face, a key's doesn't, so an analysis may want them apart. ``""``
+            when unanswered, or recorded before this was kept.
     """
 
     stimulus: Stimulus
@@ -73,6 +77,7 @@ class Response:
     rt_speech_offset: float | None = None
     modality: str = "audio"
     video_late_start_ms: float | None = None
+    answered_with: str = ""
 
     @property
     def n_attempts(self) -> int:

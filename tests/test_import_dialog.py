@@ -59,14 +59,15 @@ def test_the_dialog_reads_a_download_shows_the_plan_and_imports_it(app, download
     dialog.set_sources([str(download)])
     assert _wait(app, lambda: not dialog.busy and dialog._plan is not None)
     assert dialog.found.text() == "RAVDESS: 2 recordings, 5 files."
-    assert dialog.summary.text().startswith("1 recording (1 with video): 2 files")
-    assert "not one of the five emotions" in dialog.summary.text()
+    # Every emotion is copied unless the original five alone are asked for.
+    assert not dialog.five.isChecked()
+    assert dialog.summary.text().startswith("2 recordings (2 with video): 4 files")
     assert "CC BY-NC-SA 4.0" in dialog.licence.text() and dialog.import_btn.isEnabled()
     assert dialog.destination.text() == str(download) + "_emognition"
 
-    dialog.five.setChecked(False)                     # the choices re-plan at once
-    assert dialog.summary.text().startswith("2 recordings (2 with video): 4 files")
-    dialog.five.setChecked(True)
+    dialog.five.setChecked(True)                      # the choices re-plan at once
+    assert dialog.summary.text().startswith("1 recording (1 with video): 2 files")
+    assert "not one of the original five emotions" in dialog.summary.text()
     dialog.destination.setText(str(tmp_path / "copy"))
     dialog._replan()
     dialog._start_import()

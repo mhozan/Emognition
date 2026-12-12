@@ -16,7 +16,7 @@ and the database's licence and citation.
 
     python scripts/import_database.py RAVDESS/                     # -> RAVDESS_emognition/
     python scripts/import_database.py Video_Speech_Actor_01.zip Audio_Speech_Actors_01-24.zip
-    python scripts/import_database.py RAVDESS/ --voice both --all-emotions --to my_set --yes
+    python scripts/import_database.py RAVDESS/ --voice both --original-five --to my_set --yes
 """
 
 from __future__ import annotations
@@ -46,8 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--to", default=None, help="destination folder (default: <source>_emognition)")
     parser.add_argument("--voice", choices=("speech", "song", "both"), default="speech",
                         help="spoken clips, sung clips, or both (default: speech)")
-    parser.add_argument("--all-emotions", action="store_true",
-                        help="also copy emotions Emognition doesn't test (calm, disgust, surprised)")
+    parser.add_argument("--original-five", action="store_true",
+                        help="only the original five emotions: leave out calm, disgusted and surprised")
     parser.add_argument("--without-video", action="store_true",
                         help="also copy recordings that have no video")
     parser.add_argument("--yes", action="store_true", help="copy without asking")
@@ -63,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
         print("These file names aren't from a database Emognition can import (RAVDESS, CREMA-D).",
               file=sys.stderr)
         return 1
-    choices = ImportChoices(voice=args.voice, five_emotions_only=not args.all_emotions,
+    choices = ImportChoices(voice=args.voice, original_five_only=args.original_five,
                             with_video_only=not args.without_video)
     plan = plan_import(download, db, choices, args.to or default_destination(args.sources, db))
     print(f"{db.name}: {plan.found} recordings found.")

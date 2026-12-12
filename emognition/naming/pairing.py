@@ -119,7 +119,7 @@ def scan_stimuli(directory: str, *, extensions: tuple[str, ...] = MEDIA_EXTENSIO
 
     Canonical (BIDS-style) and legacy names are both read; a video is paired
     with the sound file of the same name. Files whose names can't be read, or
-    whose emotion isn't one of the five, are left out.
+    whose emotion isn't one of Emognition's, are left out.
     """
     return [stim for group in scan_folder(directory, extensions=extensions)
             if (stim := group.stimulus(directory)) is not None]

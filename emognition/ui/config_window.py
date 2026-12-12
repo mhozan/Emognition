@@ -57,6 +57,8 @@ from ..config import (
     ALL_EMOTION_TAGS,
     BUNDLED_AUDIOVISUAL,
     CLEARED_DIR,
+    DEFAULT_EMOTION_TAGS,
+    DEFAULT_LAYOUT,
     ExperimentSettings,
     amend_participant_id,
     has_reports,
@@ -75,6 +77,7 @@ from ..core.backgrounds import (
     list_pictures,
     resolve_background,
 )
+from ..core.emotions import TAG_TO_EMOTION, Emotion, clean_emotion_names, set_emotion_names
 from ..core.modes import SessionMode
 from ..io.autosave import clear_session, find_interrupted, read_session_log
 from ..io.lines import LineBuffer
@@ -100,8 +103,11 @@ _MODE_ITEMS = {"passive": "Familiarization (answer shown)", "active": "Practice 
                "test": "Test (no feedback)"}
 _PROCEED_LABELS = {"passive": "Start Familiarization", "active": "Start Practice",
                    "test": "Proceed to Test"}
-_EMOTION_LABELS = {"hap": "Happy", "sca": "Scared", "neu": "Neutral",
-                   "sad": "Sad", "ang": "Angry"}
+# Calm, disgusted and surprised: ticked for a folder that has such clips (the
+# original five are the experimenter's to tick, as always).
+_EXTRA_EMOTION_TAGS = tuple(t for t in ALL_EMOTION_TAGS if t not in DEFAULT_EMOTION_TAGS)
+# Where the answer faces go (core/layout.py).
+_LAYOUT_ITEMS = [("In a circle (equal mouse travel)", "ring"), ("In a column (the original)", "column")]
 # How a folder with videos is presented ("auto" = sound and picture, falling back
 # to sound only for a folder without videos). See core/playback.py.
 _PRESENT_ITEMS = [("Sound and picture", "auto"), ("Sound only", "audio"), ("Picture only", "video")]
@@ -214,8 +220,8 @@ def _stimulus_setting(path: str) -> str:
     return _unless_default(path, _bundled_audio_dir())
 
 
-def stimulus_summary(folder: str) -> tuple[str, int, int]:
-    """(one line for the setup window, stimuli, stimuli with video) for *folder*.
+def folder_summary(folder: str) -> tuple[str, int, int, dict[Emotion, int]]:
+    """(one line for the setup window, stimuli, stimuli with video, stimuli per emotion) for *folder*.
 
     Names only -- no file is opened -- so it is instant even for a large
     folder: "36 stimuli, all with video · RAVDESS (renamed for Emognition)".
@@ -224,19 +230,27 @@ def stimulus_summary(folder: str) -> tuple[str, int, int]:
     from ..naming import scan_stimuli
 
     if not os.path.isdir(folder):
-        return "Folder not found.", 0, 0
+        return "Folder not found.", 0, 0, {}
     try:
         stimuli = scan_stimuli(folder)
     except OSError as exc:
-        return f"Can't read this folder: {exc.strerror or exc}", 0, 0
+        return f"Can't read this folder: {exc.strerror or exc}", 0, 0, {}
     if not stimuli:
         return ("No stimuli here. Names like 01_ang_f.wav or speaker-01_emotion-angry_sex-f.mp4 "
-                "are read (Calibration... can rename and import).", 0, 0)
+                "are read (Calibration... can rename and import).", 0, 0, {})
     n, n_video = len(stimuli), sum(1 for s in stimuli if s.has_video)
     videos = "sound only" if not n_video else "all with video" if n_video == n else f"{n_video} with video"
     line = f"{n} stimul{'us' if n == 1 else 'i'}, {videos}"
     name = str(read_dataset_description(folder).get("Name", "")).strip()
-    return (line + (f" · {name}" if name else "")), n, n_video
+    by_emotion: dict[Emotion, int] = {}
+    for stim in stimuli:
+        by_emotion[stim.emotion] = by_emotion.get(stim.emotion, 0) + 1
+    return (line + (f" · {name}" if name else "")), n, n_video, by_emotion
+
+
+def stimulus_summary(folder: str) -> tuple[str, int, int]:
+    """(one line for the setup window, stimuli, stimuli with video) for *folder*."""
+    return folder_summary(folder)[:3]
 
 
 # Tooltips, written for the experimenter -- a technician, an SLP or an audiologist:
@@ -262,7 +276,10 @@ _TIPS = {
         "answer is kept in the per-trial CSV ('attempts', 'choices')."),
     "emotions": (
         "The emotions tested: only their clips are presented and their faces shown, renumbered "
-        "1..N. The confusion matrix, chance level (1/N) and kappa depend on this set."),
+        "1..N. The confusion matrix, chance level (1/N) and kappa depend on this set. Calm, "
+        "Disgusted and Surprised are ticked for you when you choose a folder that has such clips "
+        "(RAVDESS has all eight); the original five stay as you set them. Calibration... > "
+        "Emotions renames them."),
     "shuffle": (
         "Random presentation order, reproducible from the seed recorded in every report. "
         "Unticked: folder order."),
@@ -277,7 +294,17 @@ _TIPS = {
         "Replays allowed per trial. Starts at the number of selected emotions (2 for happy vs "
         "sad) and follows it until you change it; 'no limit' allows any number. The button "
         "disappears once a trial's replays are used up."),
-    "caption": "The word under each face: none (the original default), English, Spanish or Traditional Chinese.",
+    "caption": (
+        "The word under each face: none (the original default), English, Spanish or Traditional "
+        "Chinese. English shows the emotions' names: your own words, if you renamed them "
+        "(Calibration... > Emotions)."),
+    "layout": (
+        "Where the answer faces go. In a circle: round buttons on a circle at the right of the "
+        "screen, each the same distance from its centre, where the pointer is put when the answer "
+        "opens (it is hidden while a clip plays), so no face is quicker to reach with the mouse. "
+        "In a column: the original's column of square faces, the pointer left where it is -- for "
+        "sessions that must look as earlier ones did, or answered with the number keys. Recorded "
+        "in every report, with how many mouse answers began at the circle's centre."),
     "background": (
         "What the participant sees behind the faces. Pictures change only between trials and are "
         "decoded in advance, so they never affect audio timing or RTs. Bright pictures are dimmed "
@@ -309,9 +336,14 @@ _TIPS = {
         "or speaker-01_emotion-angry_sex-f.wav (BIDS-style). Use Calibration... first to check the "
         "names, equalise loudness and trim silence; its Import database... brings in RAVDESS or "
         "CREMA-D."),
+    "import_db": (
+        "Bring in a downloaded database (RAVDESS, CREMA-D): opens Calibration and its Import "
+        "database... dialog. The download is copied under Emognition's names (it is never "
+        "changed), and the copy becomes the Stimulus folder."),
     "samples": (
-        "Use a bundled set: the ten sound clips, or ten audiovisual clips from RAVDESS (two "
-        "actors, five emotions; CC BY-NC-SA 4.0, see the folder's README)."),
+        "Use a bundled set: the ten sound clips (the original five emotions), or sixteen "
+        "audiovisual clips from RAVDESS (two actors, eight emotions; CC BY-NC-SA 4.0, see the "
+        "folder's README)."),
     "present": (
         "How each stimulus is presented, for a folder with videos. Sound and picture: the face "
         "and its voice together, in sync. Sound only: as with sound files. Picture only: the "
@@ -332,9 +364,10 @@ _TIPS = {
         f"'{CLEARED_DIR}' folder, so nothing is deleted, and stop being offered here. Their "
         "IDs still count as used."),
     "reset": (
-        "Put every session option back to its default: Test with all five emotions, shuffled, "
-        "no replays, full screen, no captions, the calm gradient, no pacing, sound and picture. "
-        "The folders, the experimenter and the Volume stay."),
+        "Put every session option back to its default: Test with the folder's emotions (the "
+        "original five, plus calm, disgusted and surprised if it has them), shuffled, no replays, "
+        "full screen, faces in a circle, no captions, the calm gradient, no pacing, sound and "
+        "picture. The folders, the experimenter, the Volume and your names for the emotions stay."),
     "proceed": "Save these settings and start the session in its own window.",
 }
 
@@ -394,6 +427,10 @@ class ConfigWindow(QWidget):
         self._replays_auto = True               # the replay limit follows the emotion count
         self._notice_unfinished = False         # the status line is the "unfinished" notice
         self._n_stimuli = 0                     # in the stimulus folder (names only)
+        self._count_line = ""                   # what the folder holds, in words
+        self._by_emotion: dict[Emotion, int] = {}    # ...and how many of each emotion
+        self._emotions_folder: str | None = None     # the folder the extra emotions were last ticked for
+        self._emotion_names: dict[str, str] = {}     # the experimenter's names (Calibration > Emotions)
         self._av_offset_ms = 0.0                # set on the command line only; kept as saved
         self.setWindowTitle("Emognition - Setup")
         self.setStyleSheet(_STYLE)
@@ -493,33 +530,36 @@ class ConfigWindow(QWidget):
                          "of one emotion in a row"), 0, 0, 1, 3)
         g.addWidget(_row(self.allow_replays, 16, self.replay_limit_row), 1, 0, 1, 3)
         left.addWidget(box)
-        left.addStretch(1)
-
-        box, g = self._group("Participant screen")
-        self._labelled(g, 0, "Caption", self.caption, _TIPS["caption"])
-        self._labelled(g, 1, "Background", self.background, _TIPS["background"])
-        g.addWidget(_row(self.bg_preview, 12, self.add_picture), 2, 1, 1, 2)
-        g.addWidget(_row(self.slideshow, 10, self.slideshow_options), 3, 0, 1, 3)
-        g.addWidget(_row(self.fullscreen, 16, self.amp_visualizer), 4, 0, 1, 3)
-        right.addWidget(box)
 
         box, g = self._group("Engagement and pacing")
         g.addWidget(self.next_button, 0, 0, 1, 3)
         g.addWidget(_row(self.stars_label, self.stars_every, "trials", 16,
                          self.break_label, self.break_every, "trials"), 1, 0, 1, 3)
+        left.addWidget(box)
+        left.addStretch(1)
+
+        box, g = self._group("Participant screen")
+        self._labelled(g, 0, "Faces", self.faces, _TIPS["layout"])
+        self._labelled(g, 1, "Caption", self.caption, _TIPS["caption"])
+        self._labelled(g, 2, "Background", self.background, _TIPS["background"])
+        g.addWidget(_row(self.bg_preview, 12, self.add_picture), 3, 1, 1, 2)
+        g.addWidget(_row(self.slideshow, 10, self.slideshow_options), 4, 0, 1, 3)
+        g.addWidget(_row(self.fullscreen, 16, self.amp_visualizer), 5, 0, 1, 3)
         right.addWidget(box)
 
         box, g = self._group("Stimuli and files")
-        self._labelled(g, 0, "Stimulus folder", self.audio_dir, _TIPS["audio_dir"],
-                       self._browse_button(self.audio_dir, on_change=self._on_stimulus_dir_changed))
-        g.addWidget(self.stimulus_count, 1, 1)
-        g.addWidget(self.samples_btn, 1, 2, Qt.AlignmentFlag.AlignTop)
+        # The folder's path gets the whole width; the ways to choose one sit
+        # under it, side by side: browse, a bundled set, or a downloaded database.
+        self._labelled(g, 0, "Stimulus folder", self.audio_dir, _TIPS["audio_dir"])
+        g.addWidget(_row(self._browse_button(self.audio_dir, on_change=self._on_stimulus_dir_changed),
+                         self.samples_btn, self.import_btn), 1, 1, 1, 2)
+        g.addWidget(self.stimulus_count, 2, 1, 1, 2)
         self.present_label = QLabel("Present")
         self._tip(_TIPS["present"], self.present_label)
-        g.addWidget(self.present_label, 2, 0)
-        g.addWidget(self.present, 2, 1, 1, 2)
-        self._labelled(g, 3, "Volume", _row(self.volume, 8, self.volume_db), _TIPS["volume"])
-        self._labelled(g, 4, "Save folder", self.save_dir, _TIPS["save_dir"],
+        g.addWidget(self.present_label, 3, 0)
+        g.addWidget(self.present, 3, 1, 1, 2)
+        self._labelled(g, 4, "Volume", _row(self.volume, 8, self.volume_db), _TIPS["volume"])
+        self._labelled(g, 5, "Save folder", self.save_dir, _TIPS["save_dir"],
                        self._browse_button(self.save_dir, on_change=self._on_save_dir_changed))
         right.addWidget(box)
         right.addStretch(1)
@@ -594,21 +634,29 @@ class ConfigWindow(QWidget):
             action.setEnabled(os.path.isdir(folder))
             action.triggered.connect(lambda _checked=False, f=folder: self._use_folder(f))
         self.samples_btn.setMenu(samples)
+        self.import_btn = QPushButton("Import database...")
+        self.import_btn.setObjectName("browse")
+        self.import_btn.clicked.connect(self._import_database)
+        self._tip(tips["import_db"], self.import_btn)
         self.present = QComboBox()
         for label, value in _PRESENT_ITEMS:
             self.present.addItem(label, value)
         self._tip(tips["present"], self.present)
         self.save_dir = QLineEdit()
         self.caption = QComboBox(); self.caption.addItems(_CAPTIONS)
+        self.faces = QComboBox()                # the answer faces' arrangement (core/layout.py)
+        for label, value in _LAYOUT_ITEMS:
+            self.faces.addItem(label, value)
+        self._tip(tips["layout"], self.faces)
         self.mode = QComboBox()
         for value in _MODES:
             self.mode.addItem(_MODE_ITEMS[value], value)
         self.retry = QCheckBox("Retry until correct")
         self._tip(tips["retry"], self.retry)
 
-        self.emotion_boxes = {tag: QCheckBox(_EMOTION_LABELS[tag]) for tag in ALL_EMOTION_TAGS}
-        for box in self.emotion_boxes.values():
-            box.setChecked(True)
+        self.emotion_boxes = {tag: QCheckBox(TAG_TO_EMOTION[tag].label) for tag in ALL_EMOTION_TAGS}
+        for tag, box in self.emotion_boxes.items():
+            box.setChecked(tag in DEFAULT_EMOTION_TAGS)
         self.shuffle = QCheckBox("Shuffle order"); self.shuffle.setChecked(True)
         self._tip(tips["shuffle"], self.shuffle)
         self.max_run = self._every_spinbox(tips["max_run"], maximum=10)
@@ -749,6 +797,7 @@ class ConfigWindow(QWidget):
     def _on_emotions_changed(self, *_args) -> None:
         if self.allow_replays.isChecked() and self._replays_auto:
             self._set_replay_limit(self._n_emotions())
+        self._show_stimulus_count()                 # what the ticked set leaves out
 
     # -- the stimuli ---------------------------------------------------------------
 
@@ -756,17 +805,61 @@ class ConfigWindow(QWidget):
         return self.audio_dir.text().strip() or _bundled_audio_dir()
 
     def _use_folder(self, folder: str) -> None:
-        """Samples: put a bundled folder in the field."""
+        """Put *folder* in the field (Samples, an import, or Calibration's "Use for sessions")."""
         self.audio_dir.setText(folder)
         self._on_stimulus_dir_changed()
 
     def _on_stimulus_dir_changed(self) -> None:
-        """Count the folder's stimuli; offer Present only when some have a video."""
-        line, self._n_stimuli, n_video = stimulus_summary(self._stimulus_folder())
-        self.stimulus_count.setText(line)
-        self.stimulus_count.setStyleSheet("color:#5a5a7a;" if self._n_stimuli else "color:#c62828;")
+        """Count the folder's stimuli; offer Present only when some have a video.
+
+        A folder newly chosen also sets the three extra emotions: ticked if it
+        has such clips, unticked if not (the original five stay as they are).
+        """
+        folder = self._stimulus_folder()
+        self._count_line, self._n_stimuli, n_video, self._by_emotion = folder_summary(folder)
         self.present_label.setVisible(n_video > 0)
         self.present.setVisible(n_video > 0)
+        key = os.path.normcase(os.path.abspath(folder))
+        if key != self._emotions_folder:
+            self._emotions_folder = key
+            for tag in _EXTRA_EMOTION_TAGS:
+                self.emotion_boxes[tag].setChecked(self._by_emotion.get(TAG_TO_EMOTION[tag], 0) > 0)
+        self._show_stimulus_count()
+
+    def _show_stimulus_count(self) -> None:
+        """The line under the folder: what it holds, and what the ticked emotions leave out."""
+        line = self._count_line
+        unticked = sum(n for emotion, n in self._by_emotion.items()
+                       if not self.emotion_boxes[emotion.tag].isChecked())
+        if unticked:
+            line += f" · {unticked} won't be played (emotion unticked)"
+        self.stimulus_count.setText(line)
+        self.stimulus_count.setStyleSheet("color:#5a5a7a;" if self._n_stimuli else "color:#c62828;")
+
+    def _import_database(self) -> None:
+        """Open Calibration straight on its Import database... dialog."""
+        self._open_calibration(import_database=True)
+
+    def _on_session_folder_chosen(self, folder: str) -> None:
+        """Calibration's "Use for sessions" (or an import started here): that folder is the Stimulus folder."""
+        self._use_folder(folder)
+        problem = self._save_settings()
+        self._say(f"Stimulus folder: {folder}" + (f" (Not saved: {problem})" if problem else ""))
+
+    def _apply_emotion_names(self, names: dict) -> None:
+        """Use the experimenter's names for emotions here too: on the boxes, and for the next session."""
+        try:
+            cleaned = set_emotion_names(names)
+        except ValueError:
+            cleaned = set_emotion_names(None)        # an unreadable saved name: the built-in ones
+        self._emotion_names = {emotion.word: name for emotion, name in cleaned.items()}
+        for tag, box in self.emotion_boxes.items():
+            box.setText(TAG_TO_EMOTION[tag].label)
+
+    def _on_emotion_names_changed(self, names: dict) -> None:
+        """Calibration > Emotions renamed something."""
+        self._apply_emotion_names(names)
+        self._save_settings()
 
     def _modality_value(self) -> str:
         """The Present choice; "auto" when the folder has no videos (Present is hidden)."""
@@ -1060,6 +1153,8 @@ class ConfigWindow(QWidget):
             amp_visualizer=self.amp_visualizer.isChecked(),
             volume=self.volume.value(),
             emotions=[t for t, b in self.emotion_boxes.items() if b.isChecked()],
+            emotion_names=dict(self._emotion_names),
+            layout=self.faces.currentData() or DEFAULT_LAYOUT,
             mode=self._mode_value(),
             background=self._background_value(),
             slideshow=self.slideshow.isChecked(),
@@ -1085,8 +1180,10 @@ class ConfigWindow(QWidget):
         self.shuffle.setChecked(s.shuffle)
         self.amp_visualizer.setChecked(s.amp_visualizer)
         self.volume.setValue(s.volume)
+        self._apply_emotion_names(s.emotion_names)
         for tag, box in self.emotion_boxes.items():
             box.setChecked(tag in s.emotions)
+        self.faces.setCurrentIndex(max(0, self.faces.findData(s.layout)))
         self.allow_replays.setChecked(s.allow_replays)
         if s.allow_replays:
             self._set_replay_limit(s.max_replays)   # the saved number is the experimenter's
@@ -1108,6 +1205,8 @@ class ConfigWindow(QWidget):
         self._select_modality(s.modality)
         self._av_offset_ms = s.av_offset_ms
         if self.audio_dir.text():
+            # The emotions are as saved: this folder is not "newly chosen".
+            self._emotions_folder = os.path.normcase(os.path.abspath(self.audio_dir.text()))
             self._on_stimulus_dir_changed()
 
     def _save_settings(self) -> str:
@@ -1122,11 +1221,11 @@ class ConfigWindow(QWidget):
         """Every session option back to its default; the folders, experimenter and Volume stay."""
         choice = self._choose(
             "Reset to defaults?",
-            "Every session option goes back to its default: Test with all five emotions, "
-            "shuffled, no replays, full screen, no captions, the calm gradient, no pacing, "
-            "sound and picture.",
-            "Kept: the stimulus and save folders, the experimenter, and the Volume (your SPL "
-            "calibration depends on it).",
+            "Every session option goes back to its default: Test with the folder's emotions, "
+            "shuffled, no replays, full screen, faces in a circle, no captions, the calm "
+            "gradient, no pacing, sound and picture.",
+            "Kept: the stimulus and save folders, the experimenter, the Volume (your SPL "
+            "calibration depends on it) and your names for the emotions.",
             ["Reset", "Cancel"],
         )
         if choice != "Reset":
@@ -1134,7 +1233,9 @@ class ConfigWindow(QWidget):
         self.apply_settings(replace(
             ExperimentSettings(), experimenter=self.experimenter.text(),
             audio_dir=self.audio_dir.text(), save_dir=self.save_dir.text(),
-            volume=self.volume.value()))
+            volume=self.volume.value(), emotion_names=dict(self._emotion_names)))
+        self._emotions_folder = None            # the defaults include the folder's extra emotions
+        self._on_stimulus_dir_changed()
         self._fill_next_id()
         problem = self._save_settings()
         self._say("Settings reset to their defaults." + (f" (Not saved: {problem})" if problem else ""))
@@ -1337,18 +1438,27 @@ class ConfigWindow(QWidget):
             self._launch_error = f"Could not start the session: {detail}"
             self._on_experiment_finished()
 
-    def _open_calibration(self) -> None:
+    def _open_calibration(self, _checked: bool = False, *, import_database: bool = False) -> None:
         from .calibration_window import CalibrationWindow
 
         self._save_settings()                   # the latest choices survive whatever happens next
-        # The folder being set up, and the Volume the SPL tone must play at (the session's).
-        self._calib = CalibrationWindow(folder=self.audio_dir.text().strip() or None,
-                                        volume=self.volume.value())
+        # The folder being set up, the Volume the SPL tone must play at (the
+        # session's), and the experimenter's names for the emotions. What
+        # Calibration decides for sessions -- a folder to use, new names --
+        # comes back by its signals.
+        folder = self.audio_dir.text().strip() or None
+        self._calib = CalibrationWindow(folder=folder, volume=self.volume.value(),
+                                        session_folder=folder or _bundled_audio_dir(),
+                                        emotion_names=dict(self._emotion_names))
+        self._calib.use_for_sessions.connect(self._on_session_folder_chosen)
+        self._calib.emotion_names_changed.connect(self._on_emotion_names_changed)
         # Delete on close so 'destroyed' fires and the setup window comes back.
         self._calib.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self._calib.destroyed.connect(self._on_calibration_closed)
         self.hide()
         self._calib.show()
+        if import_database:                     # "Import database..." here: straight to its dialog
+            QTimer.singleShot(0, self._calib.import_for_sessions)
 
     def _on_calibration_closed(self) -> None:
         self._calib = None

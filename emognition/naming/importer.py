@@ -25,8 +25,8 @@ download is never changed. Beside the copies it writes:
 * ``dataset_description.json`` and ``README.md`` -- the database, its licence,
   how to cite it -- which calibration copies along and session reports quote.
 
-Three choices narrow the copy: spoken, sung or both; only Emognition's five
-emotions; only recordings that have video. A recording's picture and sound are
+Three choices narrow the copy: spoken, sung or both; only the original five
+emotions (without calm, disgusted and surprised); only recordings that have video. A recording's picture and sound are
 found by name (RAVDESS: the same six fields after the modality code); the
 separate sound file is preferred to a video's own track, which is the original
 timing for RAVDESS (its videos' own sound is one frame late).
@@ -47,10 +47,10 @@ from datetime import date
 from typing import BinaryIO
 
 from ..core.databases import StimulusDatabase, database
-from ..core.emotions import Sex
+from ..core.emotions import ORIGINAL_EMOTIONS, Emotion, Sex, emotion_from_word
 from ..core.stimuli import AUDIO_EXTENSIONS, VIDEO_EXTENSIONS, is_hidden
 from .cremad import DEMOGRAPHICS, parse_cremad_name, read_demographics
-from .entities import _EMOTION_VALUES, entities_filename
+from .entities import entities_filename
 from .ravdess import AUDIO_ONLY, AUDIO_VIDEO, VIDEO_ONLY, parse_ravdess_name
 
 _MEDIA = tuple(AUDIO_EXTENSIONS) + tuple(VIDEO_EXTENSIONS)
@@ -213,9 +213,14 @@ class Recording:
     silent_video: bool = False        # the picture is a video-only file: its own track is silent
 
     @property
-    def five_emotions(self) -> bool:
-        """True if its emotion is one of Emognition's five (fearful counts as scared)."""
-        return self.emotion_word.lower() in _EMOTION_VALUES
+    def emotion(self) -> Emotion | None:
+        """Emognition's emotion for it (fearful is scared, disgust disgusted); None if it has none."""
+        return emotion_from_word(self.emotion_word)
+
+    @property
+    def original_five(self) -> bool:
+        """True if its emotion is one of the original five (happy, scared, neutral, sad, angry)."""
+        return self.emotion in ORIGINAL_EMOTIONS
 
     def new_name(self, original: SourceFile) -> str:
         """The copy's name: the recording's parts, and *original*'s extension."""
@@ -289,7 +294,7 @@ class ImportChoices:
     """Which recordings to copy."""
 
     voice: str = "speech"             # "speech", "song" or "both"
-    five_emotions_only: bool = True
+    original_five_only: bool = False  # leave out calm, disgusted and surprised
     with_video_only: bool = True      # only recordings that have a picture
 
 
@@ -347,8 +352,8 @@ def plan_import(download: Download, db: StimulusDatabase, choices: ImportChoices
             leave("sung")
         elif choices.voice == "song" and not rec.sung:
             leave("spoken")
-        elif choices.five_emotions_only and not rec.five_emotions:
-            leave("not one of the five emotions")
+        elif choices.original_five_only and not rec.original_five:
+            leave("not one of the original five emotions")
         elif choices.with_video_only and rec.video is None:
             leave("without video")
         elif rec.video is None and rec.sound is None:

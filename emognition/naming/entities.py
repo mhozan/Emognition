@@ -18,14 +18,15 @@ preserved verbatim). The last three keep apart the recordings of a database that
 has several per speaker and emotion: which sentence, which repetition, spoken or
 sung.
 
-Emotion values are full words (happy/angry/neutral/sad/scared); the legacy
-3-letter tags (hap/ang/...) are also accepted on input, and so is "fearful" (or
-"fear"), the word most databases use for scared. Sex is ``f``/``m``/``u`` (or
+Emotion values are full words (happy/scared/neutral/sad/angry, and
+calm/disgusted/surprised); the legacy 3-letter tags (hap/ang/...) are also
+accepted on input, and so are the words databases use: "fearful" (or "fear")
+for scared, "disgust", "surprise". Sex is ``f``/``m``/``u`` (or
 female/male/unknown). Anything that isn't a valid canonical name falls back to
 the legacy ``..._EMO_G.wav`` parser, so old corpora keep working.
 
-A well-formed name whose emotion is some other word (``emotion-calm``) is not a
-mistake: the clip is simply **not one of Emognition's five emotions**.
+A well-formed name whose emotion is some other word (``emotion-contempt``) is
+not a mistake: the clip is simply **not one of Emognition's emotions**.
 :func:`describe_name` tells the two apart; :func:`parse_any` returns only what a
 session can use.
 """
@@ -36,7 +37,7 @@ import os
 import re
 from dataclasses import dataclass, field
 
-from ..core.emotions import Emotion, Sex, Stimulus, TAG_TO_EMOTION, TAG_TO_SEX
+from ..core.emotions import EMOTION_WORDS, Emotion, Sex, Stimulus, TAG_TO_SEX
 from ..core.stimuli import parse_stimulus_filename as _parse_legacy
 
 # Entity keys we understand, in canonical filename order. Unknown keys are kept
@@ -45,11 +46,10 @@ ENTITY_ORDER: tuple[str, ...] = (
     "speaker", "emotion", "sex", "lang", "intensity", "sentence", "take", "voice")
 REQUIRED_ENTITIES: tuple[str, ...] = ("emotion", "sex")
 
-# emotion value -> Emotion: full words (canonical) plus the legacy 3-letter tags.
-_EMOTION_VALUES: dict[str, Emotion] = {e.name.lower(): e for e in Emotion}
-_EMOTION_VALUES.update(TAG_TO_EMOTION)  # "hap" etc. also accepted
-# What Emognition calls scared, RAVDESS calls fearful and CREMA-D fear.
-_EMOTION_VALUES.update({"fearful": Emotion.SCARED, "fear": Emotion.SCARED})
+# emotion value -> Emotion: full words (canonical), the legacy 3-letter tags, and
+# the databases' own words (RAVDESS's fearful, CREMA-D's fear, disgust, surprise):
+# core/emotions.py keeps the one list.
+_EMOTION_VALUES: dict[str, Emotion] = EMOTION_WORDS
 
 # sex value -> Sex: 'f'/'m'/'u' plus full words.
 _SEX_VALUES: dict[str, Sex] = dict(TAG_TO_SEX)
@@ -77,7 +77,7 @@ class NameInfo:
     """What a file name says, whether or not a session can use the clip.
 
     ``emotion`` is ``None`` when the name is well formed but its emotion is not
-    one of Emognition's five: the word is still in ``emotion_word`` ("calm"), so
+    one of Emognition's: the word is still in ``emotion_word`` ("contempt"), so
     the Calibration window can say *why* the clip isn't used instead of calling
     a correct name "unrecognized".
     """
@@ -91,7 +91,7 @@ class NameInfo:
 
     @property
     def usable(self) -> bool:
-        """True if a session can present the clip (one of the five emotions)."""
+        """True if a session can present the clip (one of Emognition's emotions)."""
         return self.emotion is not None
 
 
@@ -162,8 +162,8 @@ def entity_value(value: str) -> str:
 def entities_filename(entities: dict[str, str], extension: str) -> str:
     """A canonical name from ``key -> value`` parts: known keys in :data:`ENTITY_ORDER`, then the rest.
 
-    The emotion is written as Emognition's word when it is one of the five
-    ("fearful" becomes "scared"); any other emotion keeps its own word.
+    The emotion is written as Emognition's word when it has one ("fearful"
+    becomes "scared", "disgust" "disgusted"); any other emotion keeps its own word.
     """
     parts = dict(entities)
     emotion = _EMOTION_VALUES.get(parts.get("emotion", "").lower())

@@ -57,7 +57,24 @@ Two response modalities, one shared clock (reset at audio onset):
   * number keys 1..N  -> pyglet keyboard via psychopy.event
   * clicking a face   -> mouse, faithful to the original GUI
 Both are timed at frame resolution against a clock zeroed at the (precisely
-scheduled) audio onset; we store which modality produced each RT.
+scheduled) audio onset; we store which modality produced each RT
+(``Response.answered_with``).
+
+Two arrangements of the faces (core/layout.py). A click's reaction time includes
+the pointer's travel to the face, so where the faces are matters:
+
+* **ring** -- the faces, as round buttons, on a circle at the right of the
+  screen; the prompt and a stimulus's picture keep the left, as beside the
+  column. The pointer is hidden while a clip plays and put at the circle's
+  centre when the answer opens: every face is the same distance away. Whether
+  it really started there is read off its first movement (a pointer the system
+  refused to move shows up where it was), and counted for the reports
+  (:meth:`TestExperiment.timing_summary`). Where the system won't let a program
+  move the pointer (some Wayland desktops), two such answers in a row switch
+  the session to a round button at the circle's centre that the participant
+  clicks before each clip, so the pointer starts from there all the same. (The
+  optional Next button is that same button, in this layout.)
+* **column** -- the original's column on the right, the pointer left where it is.
 
 Why not PsychoToolbox's keyboard (sub-ms)? Its PsychHID C thread intermittently
 corrupts the Python heap on this Linux stack -> random segfaults in the garbage
@@ -87,21 +104,42 @@ from ..runtime import configure_prefs, harden_psychopy
 configure_prefs()
 harden_psychopy()
 
+import math  # noqa: E402
+
 import numpy as np  # noqa: E402
 import psychtoolbox as ptb  # noqa: E402  (low-level clock: ptb.GetSecs)
 from psychopy import core, event, sound, visual  # noqa: E402
 from psychopy import logging as psychopy_logging  # noqa: E402
 
-from ..core import EMOTIONS_IN_ORDER, Emotion, Response, SessionMode, Stimulus, reaction_time  # noqa: E402
+from ..core import (  # noqa: E402
+    EMOTIONS_IN_ORDER,
+    ORIGINAL_EMOTIONS,
+    Emotion,
+    Response,
+    SessionMode,
+    Stimulus,
+    reaction_time,
+)
 from ..audio.source import read_audio  # noqa: E402
 from ..core.backgrounds import BackgroundPlan  # noqa: E402
+from ..core.layout import AnswerLayout  # noqa: E402
 from ..core.playback import Modality, Playback  # noqa: E402
 from ..core.pacing import BREAK, NEXT, STAR, between_trials, star_slots, stars_earned  # noqa: E402
 from ..core.timing import ReactionTime  # noqa: E402
-from .assets import Caption, emoticon_path, replay_button_path  # noqa: E402
+from .assets import Caption, emoticon_image, replay_button_path  # noqa: E402
 from .backgrounds import BackgroundLayer  # noqa: E402
+from ..imaging.faces import BADGE_PAD  # noqa: E402
 from ..imaging.stars import star_row  # noqa: E402
-from .geometry import rounded_rect_vertices  # noqa: E402
+from .geometry import (  # noqa: E402
+    RING_FACE,
+    VIDEO_BOX_CENTRE,
+    VIDEO_BOX_SIZE,
+    column_layout,
+    ring_centre,
+    ring_positions,
+    ring_stage,
+    rounded_rect_vertices,
+)
 
 # Sentinel returned by the response loop when the participant asks to replay.
 _REPLAY = "__replay__"
@@ -130,6 +168,22 @@ _PROGRESS_Y = 0.44
 _PROMPT_POS = (-0.15, 0.05)
 _PROMPT_HEIGHT = 0.05
 _PROMPT_WRAP = 0.7
+
+# The ring layout's round "next" button, at the circle's centre (the faces'
+# inner edges are 0.15 from it): clicking it leaves the pointer where every
+# answer should start from.
+_HOME_BUTTON_RADIUS = 0.085
+# The pointer "started at the centre" if its first movement after being sent
+# there is seen within this distance of it (a hand already moving covers a few
+# hundredths of the screen's height in a frame; a pointer that was never moved
+# shows up where it was: on a face, 0.36 away).
+_HOME_TOLERANCE = 0.08
+# ...and it "has moved" once it is this far from where it was noted to be: more
+# than the pixel or two by which a system may report a move it has just made.
+_POINTER_MOVED = 0.004
+# This many mouse answers in a row that didn't start at the centre: the system
+# isn't moving the pointer, so the centre button takes over.
+_OFF_CENTRE_LIMIT = 2
 _RESPONSE_PROMPT = "Listen, then choose the emotion you heard."
 # With a picture, the prompts speak of watching too.
 _RESPONSE_PROMPTS = {
@@ -240,25 +294,37 @@ class EmotionButton:
         pos: tuple[float, float],
         size: float,
         caption: Caption,
+        *,
+        badge: bool = False,
+        shape: str = "tile",
     ) -> None:
         self.emotion = emotion
         self.number = number
+        self.pos = (float(pos[0]), float(pos[1]))
+        self.half = size / 2.0
+        self.round = shape == "round"       # a round button (the ring's) or the original's square tile
+        # The key hint (1..N for the buttons actually shown, not the emotion's
+        # canonical code). The original's column has room for a large number to
+        # the left of the face. On a circle (*badge*) it is a small badge on the
+        # picture's own rim: the picture is then the face on a canvas a
+        # little larger than itself, drawn that much larger, the face still
+        # *size* across and centred on *pos*.
+        shown = size * (1.0 + 2.0 * BADGE_PAD) if badge else size
         self.stim = visual.ImageStim(
             win,
-            image=emoticon_path(emotion, caption),
+            image=emoticon_image(emotion, caption, key=str(number) if badge else "", shape=shape),
             pos=pos,
-            size=(size, size),  # square; window 'height' units keep aspect honest
+            size=(shown, shown),  # square; window 'height' units keep aspect honest
             interpolate=True,   # smooth scaling (PsychoPy's default is nearest-pixel)
             autoLog=False,
         )
         _trilinear(self.stim)   # the 512 px faces are shown at ~130-350 px
         self._stim_opacity = 1.0
-        # A small key-hint label to the left of the face (1..N for the buttons
-        # actually shown, not the emotion's canonical code) -- one per opacity
-        # level. Assigning TextStim.opacity makes PsychoPy rebuild the whole
-        # pyglet Label on the next draw (psychopy/visual/text.py), which used to
-        # happen for every button on every frame; switching variants is free.
-        self._labels = {
+        # The column's number -- one TextStim per opacity level. Assigning
+        # TextStim.opacity makes PsychoPy rebuild the whole pyglet Label on the
+        # next draw (psychopy/visual/text.py), which used to happen for every
+        # button on every frame; switching variants is free.
+        self._labels = {} if badge else {
             level: visual.TextStim(
                 win, text=str(number), pos=(pos[0] - size * 0.85, pos[1]),
                 height=size * 0.45, color="white", opacity=level, autoLog=False,
@@ -299,7 +365,9 @@ class EmotionButton:
             self.stim.opacity = opacity
             self._stim_opacity = opacity
         self.stim.draw()
-        self._labels[opacity].draw()
+        label = self._labels.get(opacity)
+        if label is not None:
+            label.draw()
 
     def warm_up(self) -> None:
         """Draw every variant once (texture upload / display lists) before trial 1."""
@@ -310,8 +378,11 @@ class EmotionButton:
             label.draw()
 
     def clicked_by(self, mouse: event.Mouse) -> bool:
-        """True if the cursor is currently inside this face's bounds."""
-        return bool(self.stim.contains(mouse.getPos()))
+        """True if the cursor is currently inside this face's bounds (the face, not its badge's margin)."""
+        x, y = mouse.getPos()
+        if self.round:
+            return math.hypot(x - self.pos[0], y - self.pos[1]) <= self.half
+        return abs(x - self.pos[0]) <= self.half and abs(y - self.pos[1]) <= self.half
 
 
 class BeginButton:
@@ -336,7 +407,7 @@ class BeginButton:
             colorSpace="rgb255", bold=True, autoLog=False,
         )
         text_width = self._text.boundingBox[0] / _pixels_per_unit(win)[0]
-        width = max(3.0 * height, text_width + 1.1 * height)
+        width = self.width = max(3.0 * height, text_width + 1.1 * height)
         vertices = rounded_rect_vertices(width, height, height / 2.6)
         self._shadow = visual.ShapeStim(
             win, vertices=vertices, pos=(pos[0] + 0.006, pos[1] - 0.010),
@@ -361,6 +432,50 @@ class BeginButton:
         self._shadow.draw()
         self._shape.draw()
         self._text.draw()
+
+
+class HomeButton:
+    """The ring layout's "next": a round button at the circle's centre.
+
+    Clicking it starts the next clip and leaves the pointer exactly where every
+    answer should start from -- which is the point of it where the system won't
+    let the program put the pointer there (see TestExperiment._count_mouse_answer).
+    It answers to what :class:`BeginButton` answers to (contains / set_hover /
+    draw), so the same waiting loop serves both.
+    """
+
+    def __init__(self, win: visual.Window, pos: tuple[float, float], radius: float = _HOME_BUTTON_RADIUS) -> None:
+        self._pos, self._radius = (float(pos[0]), float(pos[1])), radius
+        self._shadow = visual.Circle(
+            win, radius=radius, pos=(pos[0] + 0.005, pos[1] - 0.008), edges=64,
+            fillColor=(-1, -1, -1), lineColor=None, opacity=0.35, autoLog=False,
+        )
+        self._disc = visual.Circle(
+            win, radius=radius, pos=pos, edges=64, fillColor=_BEGIN_FILL,
+            colorSpace="rgb255", lineColor=None, autoLog=False,
+        )
+        # A "play" arrow, its centre of area on the button's centre.
+        a, b = 0.26 * radius, 0.40 * radius
+        self._arrow = visual.ShapeStim(
+            win, vertices=[(-a, b), (-a, -b), (2 * a, 0.0)], pos=pos, fillColor=_BEGIN_TEXT,
+            colorSpace="rgb255", lineColor=None, autoLog=False,
+        )
+        self._hover = False
+
+    def contains(self, mouse: event.Mouse) -> bool:
+        x, y = mouse.getPos()
+        return math.hypot(x - self._pos[0], y - self._pos[1]) <= self._radius
+
+    def set_hover(self, hover: bool) -> None:
+        """Brighten under the cursor (colour re-assigned only when the state changes)."""
+        if hover != self._hover:
+            self._disc.fillColor = _BEGIN_FILL_HOVER if hover else _BEGIN_FILL
+            self._hover = hover
+
+    def draw(self) -> None:
+        self._shadow.draw()
+        self._disc.draw()
+        self._arrow.draw()
 
 
 def _trilinear(stim: visual.ImageStim) -> None:
@@ -436,9 +551,33 @@ class TestExperiment:
         break_every: int = 0,
         modality: Modality | str = Modality.AUDIO,
         av_offset: float = 0.0,
+        layout: AnswerLayout | str = AnswerLayout.RING,
     ) -> None:
         self.win = win
         self.mouse = event.Mouse(win=win, visible=True)
+        # Where the faces go (core/layout.py). The original's column stands at
+        # the right; the ring's circle stands there too, wider, so the stage --
+        # the prompt, a trial's video -- moves a little to the left of it.
+        self.layout = AnswerLayout(layout)
+        ring = self._ring = self.layout is AnswerLayout.RING
+        half_width = float(win.size[0]) / max(1.0, float(win.size[1])) / 2.0
+        if ring:
+            self._video_centre, self._video_box = ring_stage(half_width)
+            self._prompt_pos = (self._video_centre[0], _PROMPT_POS[1])
+            self._prompt_wrap = min(_PROMPT_WRAP, self._video_box[0] - 0.06)
+        else:
+            self._video_centre, self._video_box = VIDEO_BOX_CENTRE, VIDEO_BOX_SIZE
+            self._prompt_pos, self._prompt_wrap = _PROMPT_POS, _PROMPT_WRAP
+        # How far the stage has moved: the replay button and the LED move with it.
+        shift = self._prompt_pos[0] - _PROMPT_POS[0]
+        # Ring: the pointer's home is the circle's centre. Each time an answer
+        # opens the pointer is sent there; its first movement tells whether it
+        # really started there (see _await_response).
+        self._home = ring_centre(half_width)
+        self._mouse_answers = 0         # answers given by clicking a face
+        self._from_centre = 0           # ...that started with the pointer at the centre
+        self._off_centre_run = 0        # ...in a row that didn't
+        self._home_by_click = False     # the system won't move the pointer: a centre button before each clip
         self.allow_replays = allow_replays
         self.max_replays = max(0, int(max_replays))   # per trial; 0 = no limit
         self.amp_visualizer = amp_visualizer
@@ -495,17 +634,25 @@ class TestExperiment:
                                else _WATCH_PROMPTS[self.modality][mode])
         self._response_prompt = _RESPONSE_PROMPTS[self.modality]
 
-        # Show only the emotions being tested, in canonical order, laid out as a
-        # vertically-centred column on the right and renumbered 1..N. (Happy-vs-Sad
-        # -> two centred buttons keyed 1 and 2.) The number keys map to THESE.
-        active = [e for e in EMOTIONS_IN_ORDER if emotions is None or e in set(emotions)]
+        # Show only the emotions being tested (default: the original five), in
+        # canonical order and renumbered 1..N; the number keys map to THESE.
+        # Column: vertically centred on the right, as the original (Happy-vs-Sad
+        # -> two centred buttons keyed 1 and 2). Ring: on a circle, 1 at 12
+        # o'clock, then clockwise -- every face as far from the centre as any other.
+        chosen = set(ORIGINAL_EMOTIONS if emotions is None else emotions)
+        active = [e for e in EMOTIONS_IN_ORDER if e in chosen]
         n = len(active)
-        spacing = 0.18
-        ys = [((n - 1) / 2 - i) * spacing for i in range(n)]
+        if ring:
+            size, ys = RING_FACE, []
+            places = ring_positions(n, self._home)
+        else:
+            size, spacing = column_layout(n, button_size)
+            ys = [((n - 1) / 2 - i) * spacing for i in range(n)]
+            places = [(0.45, y) for y in ys]
         self.buttons = [
-            EmotionButton(win, emo, number=i + 1, pos=(0.45, y),
-                          size=button_size, caption=caption)
-            for i, (emo, y) in enumerate(zip(active, ys))
+            EmotionButton(win, emo, number=i + 1, pos=pos, size=size, caption=caption, badge=ring,
+                          shape="round" if ring else "tile")
+            for i, (emo, pos) in enumerate(zip(active, places))
         ]
         self.key_map: dict[str, Emotion] = {str(i + 1): emo for i, emo in enumerate(active)}
 
@@ -517,13 +664,15 @@ class TestExperiment:
         for text in (*_LISTEN_PROMPTS.values(), self._listen_prompt, self._response_prompt,
                      "Correct!", _WRONG_PROMPT, _RETRY_PROMPT,
                      _STAR_MESSAGE, _ALL_DONE_MESSAGE,
+                     *(_NEXT_MESSAGES if ring else ()),      # said beside the ring's round "next" button
                      *(f"This was: {e.label}" for e in active),
                      *(f"Correct answer: {e.label}" for e in active)):
             self._prompt_panel(text)
 
-        # Panel behind the number + face column, used only over a picture.
-        label_left = 0.45 - button_size * 0.85 - button_size * 0.35
-        half = button_size / 2.0 + 0.025
+        # Panel behind the number + face column, used only over a picture. (The
+        # ring's numbers are badges with their own ground: no panel.)
+        label_left = 0.45 - size * 0.85 - size * 0.35
+        half = size / 2.0 + 0.025
         self._panels = (
             [_panel(win, label_left, 0.45 + half, ys[-1] - half, ys[0] + half)] if ys else []
         )
@@ -542,21 +691,27 @@ class TestExperiment:
         # Amplitude "LED": top-left, brightens with the audio level; shown only
         # DURING playback when amp_visualizer is on (revives volumeLED.m).
         self.led = visual.Circle(
-            win, radius=0.03, pos=(-0.45, 0.4), edges=32,
+            win, radius=0.03, pos=(-0.45 + shift, 0.4), edges=32,
             fillColor=(-1, -1, -1), lineColor=(-0.4, -0.4, -0.4), autoLog=False,
         )
         # Replay button: bottom-left, shown only after offset when replays are
         # allowed ('r' also replays). Re-zeros the RT clock to the new onset.
+        # (Round, like the faces, in the ring layout.)
         self.replay_button = visual.ImageStim(
-            win, image=replay_button_path(), pos=(-0.42, -0.38), size=(0.12, 0.12),
-            interpolate=True, autoLog=False,
+            win, image=replay_button_path("round" if ring else "tile"), pos=(-0.42 + shift, -0.38),
+            size=(0.12, 0.12), interpolate=True, autoLog=False,
         )
         _trilinear(self.replay_button)            # 512 px, shown at ~100-260 px
         self._begin_button = BeginButton(win)
+        # Between trials: the original's "Ready for the next one?" buttons, where
+        # the prompt stands. In the ring layout the button is a round one at the
+        # circle's centre instead (the words are shown as the prompt): clicking
+        # it leaves the pointer where every answer should start from.
         self._next_buttons = (
             [BeginButton(win, text, pos=_PROMPT_POS, height=_NEXT_BUTTON_HEIGHT) for text in _NEXT_MESSAGES]
-            if self.next_button else []
+            if self.next_button and not ring else []
         )
+        self._home_button = HomeButton(win, self._home) if ring else None
         # Title screens (a title on a panel, readable over any picture, and a button).
         self._title_screens = {
             "break": self._build_title_screen(_BREAK_TITLE, _BREAK_LABEL),
@@ -717,6 +872,14 @@ class TestExperiment:
             from ..video.timing import session_summary
 
             summary["video"] = session_summary(self._video_summaries, self.av_offset)
+        if self._ring:
+            # Of the answers given with the mouse, how many started with the
+            # pointer at the circle's centre (the equal-distance claim rests on
+            # it), and whether that took the centre button because the system
+            # wouldn't move the pointer.
+            summary["pointer"] = {"mouse_answers": self._mouse_answers,
+                                  "from_centre": self._from_centre,
+                                  "by_click": self._home_by_click}
         return summary
 
     def close(self) -> None:
@@ -732,8 +895,8 @@ class TestExperiment:
         stim = self._prompts.get(text)
         if stim is None:
             stim = visual.TextStim(
-                self.win, text=text, pos=_PROMPT_POS, height=_PROMPT_HEIGHT,
-                color="white", wrapWidth=_PROMPT_WRAP, autoLog=False,
+                self.win, text=text, pos=self._prompt_pos, height=_PROMPT_HEIGHT,
+                color="white", wrapWidth=self._prompt_wrap, autoLog=False,
             )
             self._prompts[text] = stim
         return stim
@@ -746,7 +909,7 @@ class TestExperiment:
             px_x, px_y = _pixels_per_unit(self.win)
             half_w = w_px / px_x / 2.0 + _PANEL_PAD[0]
             half_h = h_px / px_y / 2.0 + _PANEL_PAD[1]
-            x, y = _PROMPT_POS
+            x, y = self._prompt_pos
             panel = _panel(self.win, x - half_w, x + half_w, y - half_h, y + half_h)
             self._prompt_panels[text] = panel
         return panel
@@ -774,6 +937,7 @@ class TestExperiment:
             self.win.winHandle.activate()   # keyboard focus, so Space works straight away
         except Exception:
             pass
+        self._show_pointer(True)            # (the ring hides it while a clip plays)
 
         def scene() -> None:
             backdrop()
@@ -813,7 +977,8 @@ class TestExperiment:
     def _between_trials(self, done: int, total: int) -> None:
         """The optional pacing after trial *done*: a star, a break, the Next button."""
         steps = between_trials(done, total, stars_every=self.stars_every,
-                               break_every=self.break_every, next_button=self.next_button)
+                               break_every=self.break_every,
+                               next_button=self.next_button or self._home_by_click)
         if STAR in steps and self._star_strip is not None:
             self._set_stars(stars_earned(done, self.stars_every))
             message = _ALL_DONE_MESSAGE if done >= total else _STAR_MESSAGE
@@ -823,6 +988,11 @@ class TestExperiment:
             self._notify({"status": "paused", "reason": "break"})
             self._show_title_screen("break")
             self._notify({"status": "resumed"})
+        elif NEXT in steps and self._home_button is not None:
+            # Ring: the words as the prompt, the round button at the circle's centre.
+            message = _NEXT_MESSAGES[(done - 1) % len(_NEXT_MESSAGES)]
+            self._wait_for_button(self._home_button,
+                                  lambda: self._draw_scene(enabled=False, prompt_override=message))
         elif NEXT in steps:
             button = self._next_buttons[(done - 1) % len(self._next_buttons)]
             self._wait_for_button(button, lambda: self._draw_scene(enabled=False, show_prompt=False))
@@ -940,6 +1110,8 @@ class TestExperiment:
                 stim.draw()
         for button in self._next_buttons:
             button.draw()
+        if self._home_button is not None:
+            self._home_button.draw()
         for stims in self._title_screens.values():
             for stim in stims:
                 stim.draw()
@@ -1064,6 +1236,7 @@ class TestExperiment:
             modality=self.modality.value,
             video_late_start_ms=(self._video_summaries[-1]["late_start_ms"]
                                  if self._clip is not None and self._video_summaries else None),
+            answered_with=press.modality,
         )
 
     def _retry_until_correct(
@@ -1148,18 +1321,19 @@ class TestExperiment:
         info = probe(playback.video)
         source_h = info.width if info.rotation in (90, 270) else info.height
         source = (max(2, round(source_h * info.display_aspect)), source_h)
-        size, pixels = video_place(info.display_aspect, _pixels_per_unit(self.win)[1], source)
+        # On the stage: the free area left of the faces (the layout says where).
+        size, pixels = video_place(info.display_aspect, _pixels_per_unit(self.win)[1], source,
+                                   centre=self._video_centre, box=self._video_box)
         n_frames = int(playback.duration_s * max(info.fps, 1.0)) + 2
         pixels = budget_size(pixels, n_frames, _VIDEO_BUDGET_BYTES)
         return ClipRequest(playback.video, playback.video_start_s, playback.duration_s, pixels), size
 
     def _ensure_surface(self, pixels: tuple[int, int], size: tuple[float, float]) -> None:
         """A surface of exactly *pixels*, *size* units wide and tall (made anew only when it changes)."""
-        from .geometry import VIDEO_BOX_CENTRE
         from .video_player import VideoSurface
 
         if self._surface is None or self._surface.pixels != pixels:
-            self._surface = VideoSurface(self.win, VIDEO_BOX_CENTRE, size, pixels)
+            self._surface = VideoSurface(self.win, self._video_centre, size, pixels)
 
     def _load_trial(self, stim: Stimulus) -> float:
         """Get the trial's sound (and picture) ready; return how long the stimulus lasts."""
@@ -1179,8 +1353,59 @@ class TestExperiment:
             self._surface.forget()
         return playback.duration_s
 
+    def _show_pointer(self, visible: bool) -> None:
+        """Show or hide the mouse pointer over the window (never fatal)."""
+        try:
+            self.win.mouseVisible = visible
+        except Exception:  # noqa: BLE001 -- cosmetic
+            pass
+
+    def _send_pointer_home(self) -> "tuple[float, float]":
+        """Ring: put the pointer at the circle's centre and show it; return where the window now takes it to be.
+
+        It is moved while still hidden: an X server running under Wayland only
+        honours a move of a hidden pointer. PsychoPy notes the new position as
+        the pointer's own without asking the system, so the value returned says
+        nothing yet about where the pointer really is: its first movement does
+        (see :meth:`_await_response`). Once the centre button has taken over
+        (the system doesn't move the pointer), nothing is sent: the note would
+        only be wrong.
+        """
+        if not self._home_by_click:
+            try:
+                self.mouse.setPos(self._home)
+            except Exception:  # noqa: BLE001 -- its first movement will tell
+                pass
+        self._show_pointer(True)
+        return self._pointer()
+
+    def _pointer(self) -> "tuple[float, float]":
+        x, y = self.mouse.getPos()
+        return float(x), float(y)
+
+    def _near_home(self, pos: "tuple[float, float]") -> bool:
+        return math.hypot(pos[0] - self._home[0], pos[1] - self._home[1]) <= _HOME_TOLERANCE
+
+    def _count_mouse_answer(self, from_centre: bool) -> None:
+        """Ring: one more answer by mouse, and whether the pointer started at the centre.
+
+        A run of answers that didn't (:data:`_OFF_CENTRE_LIMIT`) means the
+        system isn't moving the pointer: from the next trial on the participant
+        clicks a button at the centre before each clip instead.
+        """
+        self._mouse_answers += 1
+        if from_centre:
+            self._from_centre += 1
+            self._off_centre_run = 0
+            return
+        self._off_centre_run += 1
+        if self._off_centre_run >= _OFF_CENTRE_LIMIT:
+            self._home_by_click = True
+
     def _play(self, duration: float) -> None:
         """Play the trial's stimulus: sound only as always, or with its picture."""
+        if self._ring:
+            self._show_pointer(False)     # nothing to click yet; it comes back at the circle's centre
         if self._clip is None:
             self._play_and_wait_offset(duration)
             return
@@ -1357,6 +1582,16 @@ class TestExperiment:
         keys += [_QUIT_KEY, _PAUSE_KEY]
         if can_replay:
             keys.append("r")
+        # Ring: the answer opens with the pointer at the centre, every face the
+        # same distance away. Whether it really started there shows at its first
+        # movement: near the centre, or -- a pointer the system didn't move --
+        # wherever it had been left.
+        noted = self._send_pointer_home() if self._ring else None
+        from_centre: bool | None = None
+        if noted is not None and self._home_by_click:
+            # Nothing was sent (the centre button is in charge), so the note is
+            # simply where the pointer is: at the centre, if the button was clicked.
+            from_centre, noted = self._near_home(noted), None
         mouse_was_down = self.mouse.getPressed()[0] == 1  # ignore a held-over click
         while True:
             if self._close_requested:
@@ -1368,6 +1603,10 @@ class TestExperiment:
                 if name == "r":
                     return _REPLAY
                 return _Press(self.key_map[name], t, "key")
+            if noted is not None:                 # (the key poll above read the pointer's events)
+                here = self._pointer()
+                if math.hypot(here[0] - noted[0], here[1] - noted[1]) > _POINTER_MOVED:
+                    from_centre, noted = self._near_home(here), None     # its first movement: where from?
 
             mouse_down = self.mouse.getPressed()[0] == 1
             if mouse_down and not mouse_was_down:
@@ -1375,6 +1614,9 @@ class TestExperiment:
                     return _REPLAY
                 for button in self.buttons:
                     if button.emotion not in exclude and button.clicked_by(self.mouse):
+                        if self._ring:
+                            # (No movement seen at all: it was sitting on this face.)
+                            self._count_mouse_answer(bool(from_centre))
                         return _Press(button.emotion, self.clock.getTime(), "mouse")
             mouse_was_down = mouse_down
 

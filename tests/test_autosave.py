@@ -50,6 +50,11 @@ def _trial(name="spk1_hap_f.wav", emotion=Emotion.HAPPY, responded=Emotion.HAPPY
              Emotion.SAD, 1.5, 0.6, modality="av", video_late_start_ms=0.412),   # with its picture
     Response(Stimulus("/c/y_hap_m.mp4", Emotion.HAPPY, Sex.MALE, video="/c/y_hap_m.mp4"),
              Emotion.HAPPY, 1.1, 0.2, modality="video", video_late_start_ms=None),
+    Response(Stimulus("/c/z_sur_f.wav", Emotion.SURPRISED, Sex.FEMALE), Emotion.CALM, 1.4, 0.3,
+             choices=(Emotion.CALM, Emotion.DISGUSTED, Emotion.SURPRISED),
+             answered_with="mouse"),                       # the newer emotions; how it was answered
+    Response(Stimulus("/c/z_cal_f.wav", Emotion.CALM, Sex.FEMALE), Emotion.CALM, 1.4, 0.3,
+             answered_with="key"),
 ])
 def test_records_round_trip_exactly(response):
     assert response_from_record(response_to_record(response)) == response
@@ -60,6 +65,7 @@ def test_a_version_1_trial_reads_as_sound_only():
            "rt_onset": 1.5, "rt_offset": 0.5}
     back = response_from_record(old)
     assert (back.stimulus.video, back.modality, back.video_late_start_ms) == ("", "audio", None)
+    assert back.answered_with == ""                        # not kept then: unknown, not guessed
 
 
 def test_log_keeps_header_and_trials_and_skips_a_torn_last_line(tmp_path):

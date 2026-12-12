@@ -168,3 +168,27 @@ def test_participant_file_stem_is_path_safe():
 
     assert participant_file_stem("../P 01/é") == "P01é"
     assert participant_file_stem("///") == "session"
+
+
+def test_a_session_tests_the_original_five_unless_told_otherwise():
+    from emognition.config import ALL_EMOTION_TAGS, DEFAULT_EMOTION_TAGS
+
+    assert DEFAULT_EMOTION_TAGS == ("hap", "sca", "neu", "sad", "ang")
+    assert ALL_EMOTION_TAGS == (*DEFAULT_EMOTION_TAGS, "cal", "dis", "sur")
+    assert ExperimentSettings().emotions == list(DEFAULT_EMOTION_TAGS)
+    eight = ExperimentSettings(emotions=list(ALL_EMOTION_TAGS))
+    assert _parse(eight).emotions == "hap,sca,neu,sad,ang,cal,dis,sur"
+
+
+def test_the_faces_are_in_a_circle_unless_the_column_is_asked_for():
+    assert ExperimentSettings().layout == "ring"
+    assert "--layout" not in ExperimentSettings().to_argv() and _parse(ExperimentSettings()).layout == "ring"
+    assert _parse(ExperimentSettings(layout="column")).layout == "column"
+
+
+def test_the_experimenters_names_for_emotions_reach_the_command_line(tmp_path):
+    s = ExperimentSettings(emotion_names={"scared": "Fearful", "angry": "Hopping mad, really"})
+    assert _parse(s).emotion_name == ["angry=Hopping mad, really", "scared=Fearful"]     # commas survive
+    assert _parse(ExperimentSettings()).emotion_name is None
+    path = s.save(str(tmp_path / "settings.json"))
+    assert ExperimentSettings.load(path).emotion_names == s.emotion_names

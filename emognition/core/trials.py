@@ -39,7 +39,8 @@ def build_trial_list(
 
     Args:
         stimuli: All discovered stimuli (e.g. from :func:`core.scan_audio_dir`).
-        emotions: The subset of emotions to test. ``None`` means all five.
+        emotions: The subset of emotions to test. ``None`` means every emotion
+            the stimuli have.
         shuffle: If True, randomise presentation order (the default; the original
             offered a "Shuffle images randomly" option and shuffled audio order).
         rng: A seeded :class:`random.Random` for reproducible shuffles. If omitted

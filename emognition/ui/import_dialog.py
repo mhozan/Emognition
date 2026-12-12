@@ -69,8 +69,9 @@ TIPS = {
     "folder": "The downloaded database, unpacked: its folder (subfolders such as Actor_01 are read too).",
     "zips": "The downloaded zip files, as they came: they are read in place, never unpacked.",
     "voice": "RAVDESS has spoken and sung clips. Emognition's original task used speech.",
-    "five": "Leave out clips of emotions Emognition doesn't test (calm, disgust, surprised): "
-            "they would only show as 'not used'.",
+    "five": "Leave out calm, disgusted and surprised clips: a set of the original five emotions "
+            "(happy, scared, neutral, sad, angry). Unticked: every emotion is copied, and the setup "
+            "window ticks the extra ones for you.",
     "video": "Leave out recordings that have no video (e.g. actors whose video zip you didn't "
              "download). Off: they are copied as sound only.",
     "destination": "A new folder for the copies. The download itself is never changed.",
@@ -124,8 +125,8 @@ class ImportDialog(QDialog):
         for value, label in _VOICES:
             self.voice.addItem(label, value)
         self.voice.setToolTip(TIPS["voice"])
-        self.five = QCheckBox("Only Emognition's five emotions")
-        self.five.setChecked(True)
+        self.five = QCheckBox("Only the original five emotions")
+        self.five.setChecked(False)
         self.five.setToolTip(TIPS["five"])
         self.with_video = QCheckBox("Only recordings that have video")
         self.with_video.setChecked(True)
@@ -218,7 +219,7 @@ class ImportDialog(QDialog):
     # -- what will be copied ---------------------------------------------------------------
 
     def choices(self) -> ImportChoices:
-        return ImportChoices(voice=self.voice.currentData(), five_emotions_only=self.five.isChecked(),
+        return ImportChoices(voice=self.voice.currentData(), original_five_only=self.five.isChecked(),
                              with_video_only=self.with_video.isChecked())
 
     def _replan(self, *_args) -> None:

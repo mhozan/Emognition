@@ -22,7 +22,16 @@ from emognition.reports import SessionInfo
 def test_parse_emotions_accepts_tags_and_names_in_any_case():
     assert app._parse_emotions("Happy, sad,ANG") == [Emotion.HAPPY, Emotion.SAD, Emotion.ANGRY]
     assert app._parse_emotions("hap,happy") == [Emotion.HAPPY]          # duplicates collapse
-    assert app._parse_emotions("") is None and app._parse_emotions(None) is None
+    # Nothing asked for: the original five, as always.
+    five = [Emotion.HAPPY, Emotion.SCARED, Emotion.NEUTRAL, Emotion.SAD, Emotion.ANGRY]
+    assert app._parse_emotions("") == five and app._parse_emotions(None) == five
+
+
+def test_parse_emotions_reads_the_three_newer_emotions_and_all():
+    assert app._parse_emotions("calm,dis,Surprised") == [Emotion.CALM, Emotion.DISGUSTED, Emotion.SURPRISED]
+    assert app._parse_emotions("fearful,disgust") == [Emotion.SCARED, Emotion.DISGUSTED]   # the databases' words
+    assert app._parse_emotions("all") == list(Emotion)
+    assert app._parse_emotions("sur,all") == [Emotion.SURPRISED, *[e for e in Emotion if e is not Emotion.SURPRISED]]
 
 
 def test_parse_emotions_rejects_unknown_entries():
@@ -184,3 +193,55 @@ def test_a_folder_gives_every_stimulus_with_its_video(tmp_path):
     stimuli = app._find_stimuli(str(tmp_path))
     assert [(s.filename, s.video_filename) for s in stimuli] == [
         ("01_hap_f.wav", "01_hap_f.mp4"), ("02_sad_m.mp4", "02_sad_m.mp4")]
+
+
+# --- the eight emotions, their names, the faces' layout ------------------------------------
+
+def test_emotion_names_from_the_command_line_are_checked_before_any_window_opens():
+    from emognition.core import emotion_names
+
+    five = app._parse_emotions(None)
+    app._use_emotion_names(["scared=Fearful", " angry = Mad "], five, "none")
+    assert emotion_names() == {Emotion.SCARED: "Fearful", Emotion.ANGRY: "Mad"}
+    app._use_emotion_names(None, five, "english")                      # none given: the built-in names
+    assert emotion_names() == {}
+    for pairs, why in ((["scared"], "EMOTION=NAME"), (["bored=Bored"], "Unknown emotion"),
+                       (["scared=Sad"], "can't both be called")):
+        with pytest.raises(ValueError, match=why):
+            app._use_emotion_names(pairs, five, "none")
+
+
+def test_a_name_that_cannot_go_under_a_face_is_refused_only_where_it_would_be_drawn():
+    five = app._parse_emotions(None)
+    app._use_emotion_names(["scared=害怕"], five, "none")              # no captions: nothing to draw
+    app._use_emotion_names(["scared=害怕"], five, "mandarin")          # the bundled Chinese words are used
+    with pytest.raises(ValueError, match="can't be written under a face"):
+        app._use_emotion_names(["scared=害怕"], five, "english")
+    app._use_emotion_names(["calm=害怕"], five, "english")             # calm isn't on offer: never drawn
+
+
+def test_resuming_a_session_from_before_the_circle_keeps_its_column():
+    args = app.build_parser().parse_args(["--participant=P"])
+    assert args.layout == "ring"
+    app._apply_saved_settings(args, {"participant": "sub-004", "emotions": "hap,sad"})   # an older log
+    assert (args.participant, args.layout, args.emotion_name) == ("sub-004", "column", None)
+    args = app.build_parser().parse_args(["--participant=P", "--emotion-name", "sad=Blue"])
+    app._apply_saved_settings(args, {"layout": "ring", "emotion_name": ["scared=Fearful"]})
+    assert (args.layout, args.emotion_name) == ("ring", ["scared=Fearful"])
+
+
+def test_timing_rows_say_where_mouse_answers_started():
+    rows = app._timing_rows(1, {"pointer": {"mouse_answers": 48, "from_centre": 47, "by_click": False}})
+    assert rows["Pointer start"] == "47 of 48 mouse answers began at the circle's centre"
+    by_click = app._timing_rows(1, {"pointer": {"mouse_answers": 10, "from_centre": 8, "by_click": True}})
+    assert by_click["Pointer start"].startswith("8 of 10 mouse answers") and "button at the centre" in by_click["Pointer start"]
+    assert "Pointer start" not in app._timing_rows(1, {"pointer": {"mouse_answers": 0, "from_centre": 0}})
+    assert "Pointer start" not in app._timing_rows(1, {})              # the column: nothing to say
+
+
+def test_the_reports_say_how_the_faces_were_arranged():
+    from emognition.reports.common import info_rows
+
+    rows = dict(info_rows(SessionInfo(answer_layout="Circle"), "offset"))
+    assert rows["Answer layout"] == "Circle" and list(rows).index("Answer layout") == list(rows).index("Presentation") + 1
+    assert "Answer layout" not in dict(info_rows(SessionInfo(), "offset"))     # not known: not claimed

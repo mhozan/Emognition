@@ -322,16 +322,27 @@ def test_inspect_counts_the_balance(app, calib):
 
 
 def test_inspect_says_why_a_clip_is_not_used(app, calib, tmp_path):
-    for name in ("speaker-01_emotion-calm_sex-f.wav", "speaker-01_emotion-sad_sex-f.wav", "notes.wav"):
+    for name in ("speaker-01_emotion-contempt_sex-f.wav", "speaker-01_emotion-sad_sex-f.wav", "notes.wav"):
         (tmp_path / name).write_bytes(b"")
     calib.folder.setText(str(tmp_path))
     calib._inspect_stimuli()
     statuses = {calib.stim_table.item(r, 0).text(): calib.stim_table.item(r, 5).text() for r in range(3)}
     assert statuses == {"notes.wav": "UNRECOGNIZED",
-                        "speaker-01_emotion-calm_sex-f.wav": "not one of the five emotions (calm)",
+                        "speaker-01_emotion-contempt_sex-f.wav": "not one of Emognition's emotions (contempt)",
                         "speaker-01_emotion-sad_sex-f.wav": "ok"}
-    assert calib.stim_status.text() == ("1/3 recognized. 1 not one of the five emotions (not used). "
+    assert calib.stim_status.text() == ("1/3 recognized. 1 not one of Emognition's emotions (not used). "
                                         "1 with a name that can't be read.")
+
+
+def test_the_balance_shows_calm_disgusted_and_surprised_only_when_the_folder_has_them(app, calib, tmp_path):
+    for name in ("speaker-01_emotion-calm_sex-f.wav", "speaker-02_emotion-surprised_sex-m.wav",
+                 "speaker-01_emotion-sad_sex-f.wav"):
+        (tmp_path / name).write_bytes(b"")
+    calib.folder.setText(str(tmp_path))
+    calib._inspect_stimuli()
+    assert [name for name, _counts in calib.balance._rows] == [
+        "Happy", "Scared", "Neutral", "Sad", "Angry", "Calm", "Surprised"]
+    assert calib.stim_status.text() == "3/3 recognized."
 
 
 def test_a_video_and_its_sound_are_one_row_and_are_renamed_together(app, calib, tmp_path):

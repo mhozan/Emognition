@@ -250,15 +250,17 @@ class MonitorWindow(QWidget):
         self._lbl_trial.setText(f"{index} / {total}")
         self._bar_progress.setValue(round(100 * index / total) if total > 0 else 0)
 
-        emotion = evt.get("emotion") or "—"
+        # The experimenter's own name for the emotion when the session sends one
+        # (Calibration > Emotions); else the emotion's word, capitalised.
+        played_text = evt.get("emotion_label") or (evt.get("emotion") or "—").capitalize()
         sex_tag = evt.get("sex", "")
         sex_str = {"female": "F", "male": "M", "unknown": "?"}.get(sex_tag, "")
-        played_text = emotion.capitalize()
         if sex_str:
             played_text += f"  ({sex_str})"
         self._lbl_played.setText(played_text)
 
         responded = evt.get("responded")
+        chosen = evt.get("responded_label") or (responded.capitalize() if responded else "")
         correct = evt.get("correct")
         rt_ms = evt.get("rt_ms")
         attempts = int(evt.get("attempts") or 1)     # > 1: practice's retries
@@ -272,9 +274,9 @@ class MonitorWindow(QWidget):
             self._n_responded += 1
             if correct:
                 self._n_correct += 1
-                self._set_badge("correct_badge", f"{responded.capitalize()}   ✓ Correct")
+                self._set_badge("correct_badge", f"{chosen}   ✓ Correct")
             else:
-                self._set_badge("wrong_badge", f"{responded.capitalize()}   ✗ Wrong{tries}")
+                self._set_badge("wrong_badge", f"{chosen}   ✗ Wrong{tries}")
 
             if rt_ms is not None:
                 self._lbl_rt.setText(f"{rt_ms} ms")

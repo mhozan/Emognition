@@ -48,6 +48,10 @@ def _bytes(name: str) -> bytes:
     return f"content of {name}".encode()
 
 
+# The original five emotions only: the import as it was before calm, disgusted and surprised.
+FIVE = ImportChoices(original_five_only=True)
+
+
 @pytest.fixture
 def ravdess(tmp_path):
     """Actor 1's video zip (spoken), the audio zip (actors 1 and 3), as downloaded."""
@@ -56,7 +60,7 @@ def ravdess(tmp_path):
         "Actor_01/02-01-05-01-01-01-01.mp4": None,
         "Actor_01/01-01-06-02-02-01-01.mp4": None,      # fearful, strong -> "scared"
         "Actor_01/02-01-06-02-02-01-01.mp4": None,
-        "Actor_01/01-01-02-01-01-01-01.mp4": None,      # calm: not one of the five
+        "Actor_01/01-01-02-01-01-01-01.mp4": None,      # calm: not one of the original five
         "Actor_01/02-01-03-01-01-02-01.mp4": None,      # happy, take 2: only the video-only file
         "Actor_01/01-01-04-01-01-01-01.mp4": None,      # sad: no separate sound file
         "__MACOSX/Actor_01/._01-01-05-01-01-01-01.mp4": None,
@@ -138,7 +142,7 @@ def test_an_unpacked_folder_reads_the_same_and_a_file_given_twice_counts_once(ra
 
 def test_each_recording_takes_its_picture_and_its_sound_by_name(ravdess, tmp_path):
     download = scan_download([str(ravdess)])
-    plan = plan_import(download, identify(f.name for f in download.files), ImportChoices(), str(tmp_path / "out"))
+    plan = plan_import(download, identify(f.name for f in download.files), FIVE, str(tmp_path / "out"))
     by_key = {r.key: r for r in plan.recordings}
     angry = by_key["01-05-01-01-01-01"]
     assert angry.video.name == "01-01-05-01-01-01-01.mp4" and angry.sound.name == "03-01-05-01-01-01-01.wav"
@@ -147,7 +151,7 @@ def test_each_recording_takes_its_picture_and_its_sound_by_name(ravdess, tmp_pat
     sad = by_key["01-04-01-01-01-01"]
     assert sad.sound is None and plan.own_track == 1           # the video's own sound
     assert set(by_key) == {"01-05-01-01-01-01", "01-06-02-02-01-01", "01-03-01-01-02-01", "01-04-01-01-01-01"}
-    assert dict(plan.left_out) == {"not one of the five emotions": 1, "sung": 1, "without video": 1}
+    assert dict(plan.left_out) == {"not one of the original five emotions": 1, "sung": 1, "without video": 1}
     assert "1 have no separate sound file" in plan.summary() and "one frame late" in plan.summary()
     copies = {src.name: new for src, new in plan.copies}
     assert copies["03-01-05-01-01-01-01.wav"] == "speaker-01_emotion-angry_sex-m_intensity-normal_sentence-1_take-1.wav"
@@ -157,11 +161,22 @@ def test_each_recording_takes_its_picture_and_its_sound_by_name(ravdess, tmp_pat
                        "speaker-01_emotion-scared_sex-m_intensity-strong_sentence-2_take-1.mp4"]
 
 
+def test_every_emotion_is_copied_unless_only_the_original_five_are_asked_for(ravdess, tmp_path):
+    download = scan_download([str(ravdess)])
+    plan = plan_import(download, identify(f.name for f in download.files), ImportChoices(), str(tmp_path / "out"))
+    calm = next(r for r in plan.recordings if r.key == "01-02-01-01-01-01")
+    assert calm.emotion is Emotion.CALM and not calm.original_five
+    assert dict(plan.left_out) == {"sung": 1, "without video": 1}
+    assert "speaker-01_emotion-calm_sex-m_intensity-normal_sentence-1_take-1.mp4" in [new for _s, new in plan.copies]
+    run_import(plan)
+    assert Emotion.CALM in {s.emotion for s in scan_stimuli(str(tmp_path / "out"))}     # a session can play it
+
+
 def test_the_choices_widen_or_narrow_the_copy(ravdess, tmp_path):
     download = scan_download([str(ravdess)])
     db = identify(f.name for f in download.files)
-    everything = plan_import(download, db, ImportChoices(voice="both", five_emotions_only=False,
-                                                         with_video_only=False), str(tmp_path / "out"))
+    everything = plan_import(download, db, ImportChoices(voice="both", with_video_only=False),
+                             str(tmp_path / "out"))
     assert len(everything.recordings) == everything.found == 7 and not everything.left_out
     sound_only = next(r for r in everything.recordings if r.key.endswith("-03"))
     assert sound_only.video is None
@@ -182,7 +197,7 @@ def test_the_default_destination_is_beside_the_download(ravdess):
 
 def test_the_copy_has_emognition_names_original_bytes_and_its_notices(ravdess, tmp_path):
     download = scan_download([str(ravdess)])
-    plan = plan_import(download, identify(f.name for f in download.files), ImportChoices(), str(tmp_path / "out"))
+    plan = plan_import(download, identify(f.name for f in download.files), FIVE, str(tmp_path / "out"))
     reported = []
     written = run_import(plan, progress=lambda done, total: reported.append((done, total)))
     out = tmp_path / "out"
@@ -250,7 +265,7 @@ def test_the_download_is_never_written_into_or_over(ravdess, tmp_path):
 
 def test_an_import_can_be_stopped(ravdess, tmp_path):
     download = scan_download([str(ravdess)])
-    plan = plan_import(download, identify(f.name for f in download.files), ImportChoices(), str(tmp_path / "out"))
+    plan = plan_import(download, identify(f.name for f in download.files), FIVE, str(tmp_path / "out"))
     asked = []
     with pytest.raises(ImportCancelled, match="Stopped after 2 of 7 files"):
         run_import(plan, should_stop=lambda: asked.append(1) or len(asked) > 2)
@@ -266,13 +281,15 @@ def test_the_command_line_imports_too(ravdess, tmp_path, capsys):
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
     assert script.main([str(ravdess), "--to", str(tmp_path / "cli"), "--yes"]) == 0
+    assert "Copied 9 files" in capsys.readouterr().out                # every emotion, calm included
+    assert script.main([str(ravdess), "--to", str(tmp_path / "five"), "--original-five", "--yes"]) == 0
     assert "Copied 7 files" in capsys.readouterr().out
     assert script.main([str(tmp_path / "cli")]) == 1                  # Emognition names: not a database
 
 
 def test_plans_are_values(ravdess, tmp_path):
     download = scan_download([str(ravdess)])
-    plan = plan_import(download, identify(f.name for f in download.files), ImportChoices(), str(tmp_path / "out"))
+    plan = plan_import(download, identify(f.name for f in download.files), FIVE, str(tmp_path / "out"))
     smaller = dataclasses.replace(plan, recordings=plan.recordings[:1])
     assert len(smaller.copies) == 2 and len(plan.copies) == 7
 

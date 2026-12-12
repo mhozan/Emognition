@@ -104,7 +104,8 @@ def test_csv_excel_and_html_report_the_same_numbers(tmp_path):
     html = render_html_report(responses)
     stats_html = html.split("<h2>Statistics</h2>", 1)[1].split("</section>", 1)[0]
 
-    for emo in EMOTIONS_IN_ORDER:
+    assert reference.emotion_order == EMOTIONS_IN_ORDER[:5]      # the original five: nothing else took part
+    for emo in reference.emotion_order:
         ref = reference.per_emotion[emo]
         pct_x, rt_x = excel_rows[emo.label]
         m = re.search(rf"<th class='rowhead'>{emo.label}</th><td>([^<]*)</td><td>([^<]*)</td>"

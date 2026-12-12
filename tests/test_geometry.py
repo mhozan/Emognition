@@ -67,3 +67,63 @@ def test_a_video_fills_its_box_but_is_never_decoded_larger_than_it_is():
     assert video_place(16 / 9, 2160, (1280, 720))[1] == (1280, 720)          # a 4K screen: the source's own size
     tall, _ = video_place(9 / 16, 1080, (720, 1280))
     assert tall[1] == pytest.approx(VIDEO_BOX_SIZE[1]) and tall[0] < VIDEO_BOX_SIZE[0]
+
+
+# -- the faces on a circle (core/layout.py's ring) ---------------------------------------
+
+WIDTHS = [0.8, 16 / 18, 4 / 6]          # half the screen's width: 16:10 (the session's own window), 16:9, 4:3
+
+
+@pytest.mark.parametrize("half_width", WIDTHS)
+@pytest.mark.parametrize("n", range(1, 9))
+def test_every_face_on_the_ring_is_equally_far_from_its_centre(n, half_width):
+    from emognition.ui.geometry import RING_FACE, RING_RADIUS, ring_centre, ring_positions
+
+    centre = ring_centre(half_width)
+    places = ring_positions(n, centre)
+    assert len(places) == n
+    for x, y in places:
+        assert math.isclose(math.hypot(x - centre[0], y - centre[1]), RING_RADIUS)
+    # 1 is at 12 o'clock, 2 the next one clockwise (to its right).
+    assert math.isclose(places[0][0], centre[0]) and places[0][1] > centre[1]
+    if n >= 3:
+        assert places[1][0] > places[0][0]
+    for i, (x, y) in enumerate(places):
+        # On the screen (1 high), clear of its right edge...
+        assert x + RING_FACE / 2 < half_width and abs(y) + RING_FACE / 2 < 0.5
+        # ...and no two round faces touch.
+        for other in places[i + 1:]:
+            assert math.hypot(x - other[0], y - other[1]) > RING_FACE + 0.01
+
+
+@pytest.mark.parametrize("half_width", WIDTHS)
+def test_the_stage_keeps_clear_of_the_ring_and_of_the_screens_edge(half_width):
+    from emognition.ui.geometry import RING_FACE, RING_RADIUS, ring_centre, ring_stage
+
+    (x, y), (width, height) = ring_stage(half_width)
+    ring_left = ring_centre(half_width)[0] - RING_RADIUS - RING_FACE / 2
+    assert x + width / 2 < ring_left and x - width / 2 > -half_width
+    assert y == ring_centre(half_width)[1]                      # a video is level with the circle
+    assert width <= 0.86 and height == 0.66
+
+
+def test_a_video_is_as_large_beside_the_ring_as_beside_the_column_where_the_screen_has_room():
+    from emognition.ui.geometry import VIDEO_BOX_SIZE, ring_stage, video_place
+
+    for half_width in (0.8, 16 / 18):
+        _centre, box = ring_stage(half_width)
+        assert box == VIDEO_BOX_SIZE
+    centre, box = ring_stage(4 / 6)                             # a 4:3 screen: as wide as fits
+    assert 0.6 < box[0] < 0.86
+    size, _pixels = video_place(16 / 9, 1080, (1280, 720), centre=centre, box=box)
+    assert math.isclose(size[0], box[0]) and math.isclose(size[0] / size[1], 16 / 9)
+
+
+def test_the_column_is_the_originals_up_to_five_faces_and_shrinks_beyond():
+    from emognition.ui.geometry import column_layout
+
+    for n in range(1, 6):
+        assert column_layout(n) == (0.16, 0.18)
+    size, spacing = column_layout(8)
+    assert math.isclose(8 * spacing, 0.90) and math.isclose(size / spacing, 0.16 / 0.18)
+    assert column_layout(3, 0.2) == (0.2, 0.18)                   # a caller's own size, as before

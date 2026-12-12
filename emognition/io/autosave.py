@@ -60,6 +60,7 @@ def response_to_record(r: Response) -> dict:
         "video": r.stimulus.video,
         "modality": r.modality,
         "video_late_start_ms": r.video_late_start_ms,
+        "answered_with": r.answered_with,
     }
 
 
@@ -80,6 +81,7 @@ def response_from_record(d: dict) -> Response:
         choices=tuple(Emotion(c) for c in d.get("choices", ())),
         modality=d.get("modality") or "audio",
         video_late_start_ms=d.get("video_late_start_ms"),
+        answered_with=d.get("answered_with") or "",
     )
 
 

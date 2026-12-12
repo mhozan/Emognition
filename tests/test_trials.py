@@ -27,7 +27,7 @@ def _stim(emotion: Emotion, gender: Sex, n: int = 0) -> Stimulus:
 
 
 def _full_set() -> list[Stimulus]:
-    # one clip per emotion x sex (female/male) = 10 stimuli
+    # one clip per emotion x sex (female/male) = 16 stimuli
     return [_stim(e, g) for e in Emotion for g in (Sex.FEMALE, Sex.MALE)]
 
 
@@ -58,9 +58,9 @@ def test_seeded_shuffle_is_reproducible():
 def test_summarize_stimuli_counts():
     stimuli = _full_set()
     bd = summarize_stimuli(stimuli)
-    assert bd.total == 10
-    assert bd.by_sex[Sex.FEMALE] == 5
-    assert bd.by_sex[Sex.MALE] == 5
+    assert bd.total == 16
+    assert bd.by_sex[Sex.FEMALE] == 8
+    assert bd.by_sex[Sex.MALE] == 8
     assert all(bd.by_emotion[e] == 2 for e in Emotion)
     assert bd.by_emotion_sex[(Emotion.ANGRY, Sex.MALE)] == 1
 

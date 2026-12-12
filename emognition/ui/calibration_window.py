@@ -8,7 +8,7 @@
 
 """The experimenter Calibration window (PyQt6): check, document and calibrate a stimulus set.
 
-One stimulus folder, chosen at the top, for four tabs:
+One stimulus folder, chosen at the top, for five tabs:
 
 * **Stimuli / naming** -- what each file name says (emotion, speaker sex), how
   balanced the set is, the manifest (stimuli.tsv + .json), legacy -> BIDS names.
@@ -24,6 +24,13 @@ One stimulus folder, chosen at the top, for four tabs:
 * **SPL tone** -- a 1 kHz tone at the folder's average level for setting the
   presentation level on a sound level meter, played by a separate process at the
   session's Volume (audio never touches this Qt process).
+* **Emotions** -- the eight emotions, their codes and file-name words, and the
+  experimenter's own names for them. (ui/emotions_tab.py)
+
+Two things decided here go back to the setup window, by signal: a folder to
+**use for sessions** (the calibrated copies, an imported database, any folder
+browsed to) and the emotions' names. Run on its own, the window writes them to
+the saved settings instead.
 
 Every tab explains its methods in a "How it works" panel (ui/calibration_help.py)
 and every control has a tooltip. Anything slow runs on a thread pool, with its
@@ -35,7 +42,7 @@ from __future__ import annotations
 
 import os
 import sys
-from PyQt6.QtCore import QProcess, Qt, QThreadPool, QTimer
+from PyQt6.QtCore import QProcess, Qt, QThreadPool, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -62,7 +69,7 @@ from ..audio.analysis import db
 from ..audio.preprocess import DEFAULT_PAD_S
 from ..audio.review import before_after, in_sentence, measure_written
 from ..config import DEFAULT_VOLUME
-from ..core.emotions import EMOTIONS_IN_ORDER
+from ..core.emotions import EMOTIONS_IN_ORDER, ORIGINAL_EMOTIONS, set_emotion_names
 from ..naming import (
     apply_rename_plan,
     build_manifest,
@@ -70,6 +77,7 @@ from ..naming import (
     merge_manifest,
     read_manifest_tsv,
     scan_folder,
+    scan_stimuli,
     write_data_dictionary,
     write_manifest,
 )
@@ -79,6 +87,7 @@ from .calibration_help import (
     HELP_CSS,
     TIPS,
     clips_help,
+    emotions_help,
     loudness_help,
     minus,
     stimuli_help,
@@ -86,6 +95,7 @@ from .calibration_help import (
     tone_numbers,
 )
 from .clip_check import ClipCheckTab
+from .emotions_tab import EmotionsTab
 from .jobs import Job
 from .theme import apply_theme
 
@@ -201,7 +211,7 @@ def stimuli_summary(records) -> str:
     other = len(records) - usable - unreadable
     text = f"{usable}/{len(records)} recognized."
     if other:
-        text += f" {other} not one of the five emotions (not used)."
+        text += f" {other} not one of Emognition's emotions (not used)."
     if unreadable:
         text += f" {unreadable} with a name that can't be read."
     return text
@@ -211,20 +221,41 @@ def _calibrated_dir(folder: str) -> str:
     return os.path.normpath(folder) + "_calibrated"
 
 
+def _same_folder(a: str | None, b: str | None) -> bool:
+    return bool(a) and bool(b) and (os.path.normcase(os.path.abspath(a))
+                                    == os.path.normcase(os.path.abspath(b)))
+
+
 class CalibrationWindow(QWidget):
     """Tabbed calibration tools for the experimenter.
 
     *folder* is the stimulus folder to start on (the setup window passes its
     Stimulus folder; default: the bundled clips) and *volume* the session Volume
     the SPL tone must play at (the setup window's; default 0.8).
+    *session_folder* is the folder sessions use now (default: *folder*), so the
+    window can tell when it is looking at another one, and *emotion_names* the
+    experimenter's names for emotions (emotion word -> name).
+
+    Signals: :attr:`use_for_sessions` (a folder path) when the experimenter
+    chooses a folder for the sessions, and :attr:`emotion_names_changed` (emotion
+    word -> name) when an emotion is renamed. The caller keeps the settings.
     """
 
-    def __init__(self, folder: str | None = None, volume: float | None = None) -> None:
+    use_for_sessions = pyqtSignal(str)
+    emotion_names_changed = pyqtSignal(dict)
+
+    def __init__(self, folder: str | None = None, volume: float | None = None, *,
+                 session_folder: str | None = None, emotion_names: dict | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Emognition - Calibration")
         self.setStyleSheet(_STYLE)
         self.resize(1200, 800)
         self._volume = DEFAULT_VOLUME if volume is None else max(0.0, min(1.0, volume))
+        self._session_folder = session_folder or folder or audio_dir()
+        try:                                               # names every tab then reads (Emotion.label)
+            set_emotion_names(emotion_names)
+        except ValueError:
+            set_emotion_names(None)
         self._tone_proc: QProcess | None = None
         self._tone_stopping = False
         self._pool = QThreadPool(self)
@@ -239,6 +270,7 @@ class CalibrationWindow(QWidget):
         self._written_dir: str | None = None
         self._tone_rms: float | None = None
         self._tone_for: str | None = None
+        self._emotions_for: str | None = None
 
         self.folder = QLineEdit(folder or audio_dir())
         self.folder.setToolTip(TIPS["folder"])
@@ -248,6 +280,8 @@ class CalibrationWindow(QWidget):
         browse.clicked.connect(self._browse)
         self.folder_info = _status()
         self.folder_info.setWordWrap(False)
+        self.use_btn = self._button("Use for sessions", TIPS["use_for_sessions"], secondary=True)
+        self.use_btn.clicked.connect(self._use_for_sessions)
         self.help_btn = self._button("How it works", TIPS["help"], secondary=True)
         self.help_btn.setCheckable(True)
         self.help_btn.setChecked(True)
@@ -259,6 +293,7 @@ class CalibrationWindow(QWidget):
         top.addWidget(self.folder, 1)
         top.addWidget(browse)
         top.addWidget(self.folder_info)
+        top.addWidget(self.use_btn)
         top.addSpacing(12)
         top.addWidget(self.help_btn)
 
@@ -267,6 +302,7 @@ class CalibrationWindow(QWidget):
         self.tabs.addTab(self._clips_tab(), "Clip check")
         self.tabs.addTab(self._loudness_tab(), "Loudness && trim")
         self.tabs.addTab(self._tone_tab(), "SPL tone")
+        self.tabs.addTab(self._emotions_tab(), "Emotions")
         self.tabs.currentChanged.connect(lambda _index: self._refresh_tab())
         layout = QVBoxLayout(self)
         layout.addLayout(top)
@@ -364,12 +400,17 @@ class CalibrationWindow(QWidget):
         self.stim_status.setText(stimuli_summary(recs) + database_hint(recs))
 
     def _show_balance(self, recs) -> None:
-        """Clips per emotion (in report-code order) and speaker sex."""
+        """Clips per emotion (in report-code order) and speaker sex.
+
+        The original five always have a row, as a session's reports do; calm,
+        disgusted and surprised get one when the folder has such clips.
+        """
         rows = []
         for emotion in EMOTIONS_IN_ORDER:
-            name = emotion.name.lower()
-            rows.append((emotion.label, [sum(1 for r in recs if r.emotion == name and r.sex == sex)
-                                         for sex in ("f", "m", "u")]))
+            counts = [sum(1 for r in recs if r.emotion == emotion.word and r.sex == sex)
+                      for sex in ("f", "m", "u")]
+            if emotion in ORIGINAL_EMOTIONS or any(counts):
+                rows.append((emotion.label, counts))
         self.balance.set_counts(rows, ("Female", "Male", "Unknown"),
                                 unrecognized=sum(1 for r in recs if not r.recognized))
 
@@ -413,8 +454,12 @@ class CalibrationWindow(QWidget):
         self._plan_for = self._tone_for = None
         self.stim_status.setText(result.summary())
 
-    def _import_database(self) -> None:
-        """Copy a downloaded database into a folder of Emognition names, then open that folder."""
+    def _import_database(self, _checked: bool = False, *, use: bool = False) -> None:
+        """Copy a downloaded database into a folder of Emognition names, then open that folder.
+
+        With *use* (the setup window's own Import database... button) the new
+        folder also becomes the sessions' Stimulus folder.
+        """
         from .import_dialog import ImportDialog
 
         dialog = ImportDialog(self, start=self.folder.text())
@@ -429,8 +474,17 @@ class CalibrationWindow(QWidget):
                 aside = (f"{n} separate sound file{'s' if n != 1 else ''} didn't line up with "
                          f"{'their videos' if n != 1 else 'its video'} and {'were' if n != 1 else 'was'} "
                          "moved to set_aside/: those stimuli play the video's own sound (see README.md). ")
+            if use:
+                self._use_for_sessions()
+                used = "Sessions will use it. "
+            else:
+                used = "Use for sessions (above) makes it the Stimulus folder. "
             self.stim_status.setText(f"Imported {dialog.copied} files into {dialog.imported}. "
-                                     + aside + self.stim_status.text())
+                                     + used + aside + self.stim_status.text())
+
+    def import_for_sessions(self) -> None:
+        """Import a database and use the copy for sessions (the setup window's Import database...)."""
+        self._import_database(use=True)
 
     def _confirm(self, title: str, text: str, detail: str = "") -> bool:
         """Ask before doing something to the stimulus folder (default: No)."""
@@ -492,6 +546,9 @@ class CalibrationWindow(QWidget):
         self.use_calibrated = self._button("Check the calibrated folder", TIPS["use_calibrated"], secondary=True)
         self.use_calibrated.clicked.connect(self._use_calibrated)
         self.use_calibrated.hide()
+        self.use_calibrated_sessions = self._button("Use for sessions", TIPS["use_calibrated_sessions"])
+        self.use_calibrated_sessions.clicked.connect(self._use_calibrated_for_sessions)
+        self.use_calibrated_sessions.hide()
         self.loud_status = _status()
         self.strip = StripChart()
         self.loud_table = _table(["File"])
@@ -506,7 +563,8 @@ class CalibrationWindow(QWidget):
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addLayout(_row(method_label, self.method, 12, self.trim, self.pad, 12, preview,
-                              self.apply_btn, self.cancel_apply, 12, self.use_calibrated))
+                              self.apply_btn, self.cancel_apply, 12, self.use_calibrated_sessions,
+                              self.use_calibrated))
         layout.addWidget(self.loud_status)
         layout.addWidget(split, 1)
         outer, self.loud_help = self._with_help(content, loudness_help())
@@ -573,6 +631,7 @@ class CalibrationWindow(QWidget):
         folder, plan = result
         self._plan, self._plan_for, self._written_dir = plan, folder, None
         self.use_calibrated.hide()
+        self.use_calibrated_sessions.hide()
         if not plan.clips:
             self.strip.set_metrics([])
             _fill(self.loud_table, [])
@@ -665,13 +724,22 @@ class CalibrationWindow(QWidget):
         self.loud_status.setText(
             f"Wrote {len(written)} files{videos} to {plan.out_dir} · measured again: "
             f"{in_sentence(loud.title)} spread {fmt_value(loud.spread_after, unit)} {unit}. "
-            "Point the setup window's Stimulus folder at it to use it.")
+            "Use for sessions makes it the Stimulus folder.")
+        self.use_calibrated_sessions.show()
         self.use_calibrated.show()
 
     def _use_calibrated(self) -> None:
         if self._written_dir:
             self.folder.setText(self._written_dir)
             self._on_folder_changed()
+
+    def _use_calibrated_for_sessions(self) -> None:
+        """The calibrated copies become the sessions' Stimulus folder (and this window's)."""
+        if self._written_dir:
+            written = self._written_dir
+            self._use_calibrated()
+            self._use_for_sessions()
+            self.loud_status.setText(f"Sessions will use {written}.")
 
     def _loudness_failed(self, message: str) -> None:
         # e.g. output folder == input folder, the folder can't be read, Apply stopped
@@ -792,7 +860,50 @@ class CalibrationWindow(QWidget):
             if wait:
                 self._tone_proc.waitForFinished(2000)
 
+    # -- Emotions ---------------------------------------------------------
+
+    def _emotions_tab(self) -> QWidget:
+        self.emotions = EmotionsTab()
+        self.emotions.names_changed.connect(self._on_emotion_names_changed)
+        outer, self.emotions_help = self._with_help(self.emotions, emotions_help())
+        return outer
+
+    def _count_emotions(self) -> None:
+        """How many stimuli of each emotion the folder has, for the Emotions tab."""
+        folder = self.folder.text()
+        self._emotions_for = folder
+        try:
+            stimuli = scan_stimuli(folder)
+        except OSError:
+            self.emotions.set_counts(None)
+            return
+        counts: dict = {}
+        for stim in stimuli:
+            counts[stim.emotion] = counts.get(stim.emotion, 0) + 1
+        self.emotions.set_counts(counts)
+
+    def _on_emotion_names_changed(self, names: dict) -> None:
+        """An emotion was renamed: the Balance chart's rows follow; tell whoever keeps the settings."""
+        self._stim_for = None                              # re-inspected (new row names) when next shown
+        self.emotion_names_changed.emit(names)
+
     # -- the shared folder -----------------------------------------------
+
+    def _use_for_sessions(self) -> None:
+        """Make this window's folder the one sessions play (the setup window's Stimulus folder)."""
+        folder = self.folder.text().strip()
+        if not folder or not os.path.isdir(folder):
+            return
+        self._session_folder = folder
+        self._update_use_button()
+        self.use_for_sessions.emit(folder)
+
+    def _update_use_button(self) -> None:
+        """"Use for sessions" can be clicked when this folder isn't the sessions' already."""
+        folder = self.folder.text().strip()
+        used = _same_folder(folder, self._session_folder)
+        self.use_btn.setText("Used for sessions" if used else "Use for sessions")
+        self.use_btn.setEnabled(not used and os.path.isdir(folder))
 
     def _browse(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Choose the stimulus folder",
@@ -817,6 +928,7 @@ class CalibrationWindow(QWidget):
         except OSError:
             self.folder_info.setText("folder not found")
         self.apply_btn.setText(f"Apply → {os.path.basename(_calibrated_dir(folder))}")
+        self._update_use_button()
 
     def _refresh_tab(self) -> None:
         """Bring the visible tab up to date with the folder (each tab measures when shown)."""
@@ -832,6 +944,8 @@ class CalibrationWindow(QWidget):
             self._preview_loudness(queue=True)
         elif tab == 3 and self._tone_for != folder:
             self._measure_tone(queue=True)
+        elif tab == 4 and self._emotions_for != folder:
+            self._count_emotions()
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
@@ -844,27 +958,54 @@ class CalibrationWindow(QWidget):
         super().closeEvent(event)
 
 
-def _saved_folder_and_volume() -> tuple[str | None, float | None]:
-    """The Stimulus folder and Volume last saved by the setup window, if any."""
+def _saved_settings():
+    """The settings last saved by the setup window (the defaults if none can be read)."""
     from ..config import ExperimentSettings
     from .config_window import default_settings_path
 
     path = default_settings_path()
-    if not os.path.exists(path):
+    if os.path.exists(path):
+        try:
+            return ExperimentSettings.load(path)
+        except (OSError, ValueError, TypeError):
+            pass
+    return ExperimentSettings()
+
+
+def _saved_folder_and_volume() -> tuple[str | None, float | None]:
+    """The Stimulus folder and Volume last saved by the setup window, if any."""
+    from .config_window import default_settings_path
+
+    if not os.path.exists(default_settings_path()):
         return None, None
-    try:
-        settings = ExperimentSettings.load(path)
-    except (OSError, ValueError, TypeError):
-        return None, None
+    settings = _saved_settings()
     folder = resolve_stimulus_dir(settings.audio_dir) if settings.audio_dir else None
     return (folder if folder and os.path.isdir(folder) else None), settings.volume
 
 
+def _save_setting(**changes) -> None:
+    """Change the saved settings (the window run on its own keeps them itself)."""
+    from dataclasses import replace
+
+    from .config_window import default_settings_path
+
+    try:
+        replace(_saved_settings(), **changes).save(default_settings_path())
+    except OSError as exc:
+        print(f"Settings not saved: {exc}", file=sys.stderr)
+
+
 def run_calibration_ui() -> int:
     """Open the Calibration window standalone; returns the Qt exit code."""
+    from .config_window import _stimulus_setting
+
     app = apply_theme(QApplication.instance() or QApplication(sys.argv[:1]))
     folder, volume = _saved_folder_and_volume()
-    window = CalibrationWindow(folder=folder, volume=volume)
+    window = CalibrationWindow(folder=folder, volume=volume, session_folder=folder,
+                               emotion_names=_saved_settings().emotion_names)
+    # No setup window to tell: what is decided here goes straight to the saved settings.
+    window.use_for_sessions.connect(lambda chosen: _save_setting(audio_dir=_stimulus_setting(chosen)))
+    window.emotion_names_changed.connect(lambda names: _save_setting(emotion_names=dict(names)))
     window.show()
     return app.exec()
 
