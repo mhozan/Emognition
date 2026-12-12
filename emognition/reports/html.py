@@ -60,11 +60,20 @@ def _heat_css(count: int, row_total: int, on_diagonal: bool) -> str | None:
 # section builders (each returns an HTML fragment)
 # --------------------------------------------------------------------------
 
+def _breakable(text: str) -> str:
+    """*text*, escaped, with a line-break opportunity after every path separator.
+
+    A folder path or a DOI link has no spaces, so a browser can only break it
+    mid-word; ``<wbr>`` after each ``/`` or ``\\`` lets it wrap between its parts.
+    """
+    return escape(text).replace("/", "/<wbr>").replace("\\", "\\<wbr>")
+
+
 def _info_section(info: SessionInfo, summary: SessionSummary) -> str:
     rows = info_rows(info, summary.rt_kind)
     items = "".join(
         f"<div class='kv'><span class='k'>{escape(str(k))}</span>"
-        f"<span class='v'>{escape(str(v)) if v else EMPTY}</span></div>"
+        f"<span class='v'>{_breakable(str(v)) if v else EMPTY}</span></div>"
         for k, v in rows
     )
     return f"<section class='info'>{items}</section>"
@@ -208,14 +217,20 @@ _CSS = """
   header .sub { color:var(--muted); margin-bottom:24px; }
   h2 { font-size:18px; margin:28px 0 10px; }
   .muted { color:var(--muted); font-size:13px; margin:.2em 0 .8em; }
-  section.info { display:grid; grid-template-columns:repeat(2,1fr); gap:6px 28px;
+  /* Two equal columns that stay inside the card: minmax(0,1fr), not 1fr, whose
+     minimum is the content's width -- one long folder path used to widen its
+     column and push the other past the card's edge. Long values wrap instead
+     (anywhere: a path has no spaces); labels keep to one line. */
+  section.info { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 28px;
                  background:var(--panel); border:1px solid var(--line);
                  border-radius:12px; padding:16px 20px; }
-  .kv { display:flex; justify-content:space-between; gap:16px;
+  .kv { display:flex; justify-content:space-between; gap:16px; min-width:0;
         border-bottom:1px dashed var(--line); padding:4px 0; }
-  .kv .k { color:var(--muted); } .kv .v { font-weight:600; }
-  section.cards { display:grid; grid-template-columns:repeat(4,1fr); gap:14px;
-                  margin:20px 0; }
+  .kv .k { color:var(--muted); flex:none; white-space:nowrap; }
+  .kv .v { font-weight:600; text-align:right; min-width:0; overflow-wrap:anywhere; }
+  section.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+                  gap:14px; margin:20px 0; }
+  @media (max-width:640px) { section.info { grid-template-columns:minmax(0,1fr); } }
   .card { background:var(--panel); border:1px solid var(--line);
           border-radius:12px; padding:18px; text-align:center; }
   .card-val { font-size:26px; font-weight:700; color:#fff; }

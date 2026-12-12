@@ -51,8 +51,9 @@ def test_html_and_excel_show_the_same_details(tmp_path):
     ws = load_workbook(path)["Session Info"]
     excel = {ws.cell(row=r, column=1).value: ws.cell(row=r, column=2).value
              for r in range(1, ws.max_row + 1)}
+    shown = html.replace("<wbr>", "")       # break opportunities in paths: not text
     for label, value in info_rows(_INFO, "offset"):
-        assert label in html and value in html
+        assert label in shown and value in shown
         assert excel[label] == value
 
 

@@ -62,3 +62,20 @@ def test_escapes_every_free_text_field():
     assert "<img" not in html                     # nothing injected anywhere
     assert html.count("&lt;img") >= 9             # every field shown, escaped
 
+
+
+def test_a_long_folder_path_wraps_inside_the_details_card():
+    """A path has no spaces: it used to widen its column and push the other out of the card."""
+    folder = "/home/lab/Projects/Emognition/RAVDESS/RAVDESS_emognition_calibrated"
+    html = render_html_report(_responses(), info=SessionInfo(audio_folder=folder))
+    # It may break after every separator...
+    assert "/<wbr>".join(folder.split("/")) in html
+    assert folder in html.replace("<wbr>", "")
+    # ...and the two columns share the card equally whatever they hold.
+    assert "grid-template-columns:repeat(2,minmax(0,1fr))" in html
+    assert "overflow-wrap:anywhere" in html
+
+
+def test_a_windows_path_may_break_at_its_backslashes():
+    html = render_html_report(_responses(), info=SessionInfo(audio_folder="C:\\lab\\clips"))
+    assert "C:\\<wbr>lab\\<wbr>clips" in html
