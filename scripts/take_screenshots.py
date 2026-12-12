@@ -51,13 +51,17 @@ def annotate(img: Image.Image, text: str, position: str = "bottom") -> Image.Ima
     except Exception:
         font = ImageFont.load_default()
 
-    # Wrap text to fit image width (estimate ~chars that fit).
+    # Wrap the text to the picture's width: as many characters a line as really
+    # fit in this font (an estimate cut the caption off when a window grew a little).
+    dummy = Image.new("RGBA", (1, 1))
+    dc = ImageDraw.Draw(dummy)
     chars_per_line = max(40, w // (font_size // 2 + 1))
+    while chars_per_line > 20 and any(dc.textlength(line, font=font) > w - 24
+                                      for line in textwrap.wrap(text, width=chars_per_line)):
+        chars_per_line -= 1
     lines = textwrap.wrap(text, width=chars_per_line)
     wrapped = "\n".join(lines)
 
-    dummy = Image.new("RGBA", (1, 1))
-    dc = ImageDraw.Draw(dummy)
     bbox = dc.textbbox((0, 0), wrapped, font=font)
     text_h = bbox[3] - bbox[1]
     bar_h = text_h + 18
