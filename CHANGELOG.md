@@ -4,7 +4,28 @@ Notable changes to Emognition, the PsychoPy port. Downloads for each version are
 on the [Releases page](https://github.com/mhozan/Emognition/releases); the
 release notes there repeat the version's section below.
 
-## Unreleased
+## 3.0.0-alpha.3 — 2026-12-12
+
+### Audiovisual stimuli
+- **A talking face with its voice.** A stimulus can be a video, with its sound
+  in a `.wav` of the same name or in the video itself. The setup window's
+  **Present** shows a folder with videos as **Audiovisual** (the default),
+  **Audio only** or **Video only** (the picture, silent; `--modality`); stimuli
+  that can't be shown that way are left out and counted.
+- **In sync, and checked.** The sound is scheduled for the screen refresh that
+  shows the first frame, and the RT clock starts there; each refresh shows the
+  frame due at its middle. Every trial records how late its first frame came;
+  the reports sum up late refreshes and skipped frames. `--av-offset-ms` makes
+  up for a display's measured lag.
+- **One rule places the sound** in its video, for sessions and calibration
+  alike: a sound file starts with the first frame unless `calibration.json`
+  says otherwise, and a pair whose lengths disagree is refused, by name, before
+  the session starts.
+- **Bundled samples:** sixteen audiovisual clips from
+  [RAVDESS](https://zenodo.org/records/1188976) (two actors, its eight emotions;
+  Livingstone & Russo, 2018; CC BY-NC-SA 4.0, non-commercial use), each a video
+  and its lossless sound file. The setup window's *Bundled examples* line
+  picks them.
 
 ### Eight emotions
 - **Calm, disgusted and surprised** join the original five, as codes 6, 7 and 8
@@ -37,9 +58,9 @@ release notes there repeat the version's section below.
   button at the circle's centre, clicked before each clip, takes over.
 - A round button's face is in its middle, with or without a caption: the word
   follows the bottom of the rim.
-- **Key numbers are optional.** *Setup → Key numbers* (`--no-key-numbers`)
-  takes the answer keys' numbers off the faces, square or round; the keys work
-  either way.
+- **Key numbers are optional.** *Setup → Key numbers* puts the answer keys'
+  numbers on the faces, square or round, or leaves them off
+  (`--no-key-numbers`); the keys work either way.
 
 ### Keys
 - **Your own keys.** *Calibration & settings → Emotions & keys* gives each emotion's
@@ -55,27 +76,6 @@ release notes there repeat the version's section below.
   starts.
 - The session's `.json` records each answer's key and what Replay and
   Begin/Next answered to.
-
-### Audiovisual stimuli
-- **A talking face with its voice.** A stimulus can be a video, with its sound
-  in a `.wav` of the same name or in the video itself. The setup window's
-  **Present** shows a folder with videos as **Audiovisual** (the default),
-  **Audio only** or **Video only** (the picture, silent; `--modality`); stimuli
-  that can't be shown that way are left out and counted.
-- **In sync, and checked.** The sound is scheduled for the screen refresh that
-  shows the first frame, and the RT clock starts there; each refresh shows the
-  frame due at its middle. Every trial records how late its first frame came;
-  the reports sum up late refreshes and skipped frames. `--av-offset-ms` makes
-  up for a display's measured lag.
-- **One rule places the sound** in its video, for sessions and calibration
-  alike: a sound file starts with the first frame unless `calibration.json`
-  says otherwise, and a pair whose lengths disagree is refused, by name, before
-  the session starts.
-- **Bundled samples:** sixteen audiovisual clips from
-  [RAVDESS](https://zenodo.org/records/1188976) (two actors, its eight emotions;
-  Livingstone & Russo, 2018; CC BY-NC-SA 4.0, non-commercial use), each a video
-  and its lossless sound file. The setup window's *Bundled examples* line
-  picks them.
 
 ### Stimuli
 - **Import database…** (beside Browse in the setup window, in Calibration →
