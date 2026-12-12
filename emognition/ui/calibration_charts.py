@@ -660,12 +660,19 @@ class ClipDetail(QWidget):
         y = 4 + fm.ascent()
         p.setFont(bold)
         p.setPen(INK)
-        p.drawText(QPointF(10, y), clip.filename)
+        # (In a narrow window the name gives way first, in its middle, then the numbers end
+        # in an ellipsis: nothing is cut off mid-letter at the widget's edge.)
+        room = self.width() - 20
         stats = (f"{clip.duration:.2f} s · peak {minus(f'{clip.peak_db:.1f}')} dBFS · "
                  f"RMS {minus(f'{clip.rms_db:.1f}')} dBFS · noise {noise_text(clip)}")
+        bold_fm = QFontMetricsF(bold)
+        name = bold_fm.elidedText(clip.filename, Qt.TextElideMode.ElideMiddle,
+                                  max(room * 0.45, room - fm.horizontalAdvance(stats) - 8))
+        p.drawText(QPointF(10, y), name)
         p.setFont(font)
         p.setPen(MUTED)
-        p.drawText(QPointF(18 + QFontMetricsF(bold).horizontalAdvance(clip.filename), y), stats)
+        left = 18 + bold_fm.horizontalAdvance(name)
+        p.drawText(QPointF(left, y), fm.elidedText(stats, Qt.TextElideMode.ElideRight, 10 + room - left))
         if self._flags:
             y += fm.height()
             p.setPen(QColor(FLAG_INK))

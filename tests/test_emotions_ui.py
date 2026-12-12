@@ -282,7 +282,8 @@ def test_calibrated_copies_can_be_used_for_sessions_in_one_click(app, calib, tmp
     assert _wait(app, lambda: calib._busy is None)
     calib.folder.setText(str(src))                                       # a new preview: the offer is withdrawn
     calib._preview_loudness()
-    assert _wait(app, lambda: calib._busy is None and calib._plan_for == str(src))
+    assert _wait(app, lambda: calib._busy is None and calib._plan_for == calib._loudness_key()
+                 and calib._plan_for[0] == str(src))
     assert calib.use_calibrated_sessions.isHidden()
 
 

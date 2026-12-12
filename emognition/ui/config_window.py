@@ -57,7 +57,6 @@ from ..config import (
     BUNDLED_AUDIOVISUAL,
     CLEARED_DIR,
     DEFAULT_EMOTION_TAGS,
-    DEFAULT_EXPERIMENTER,
     DEFAULT_LAYOUT,
     ExperimentSettings,
     amend_participant_id,
@@ -82,8 +81,8 @@ from ..core.keys import clean_keys, session_keys
 from ..core.modes import SessionMode
 from ..io.autosave import clear_session, find_interrupted, read_session_log
 from ..io.lines import LineBuffer
-from .fit import FitsText
-from .theme import apply_theme
+from .fit import FitsText, SteadyLabel
+from .theme import apply_theme, roomy_drop_downs
 from .assets import audio_dir as _bundled_audio_dir
 from .assets import (
     audiovisual_dir,
@@ -96,7 +95,9 @@ from .assets import (
     user_data_dir,
 )
 
-_CAPTIONS = ["none", "english", "mandarin", "spanish"]
+# The word under each face: what the drop-down says, and the setting's value.
+_CAPTION_ITEMS = [("English (default)", "english"), ("Spanish", "spanish"),
+                  ("Chinese (Traditional)", "mandarin"), ("None", "none")]
 # The modes in the order a protocol runs them. The values are what the settings,
 # the command line and every session record store; the names are SessionMode's.
 _MODES = ["passive", "active", "test"]
@@ -274,7 +275,7 @@ _TIPS = {
         "their choice (orange); answers are recorded (the original's active training).\n"
         "Test: no feedback; scored (confusion matrix, % correct, Wagner's Hu, Cohen's kappa)."),
     "retry": (
-        "Practice: a wrong answer greys out that face and asks again until the right one "
+        "Practice only: a wrong answer greys out that face and asks again until the right one "
         "is chosen (the original's behaviour). Only the first answer is scored and timed; every "
         "answer is kept in the per-trial CSV ('attempts', 'choices')."),
     "emotions": (
@@ -380,8 +381,8 @@ _TIPS = {
         "Put every session option back to its default: Test with the folder's emotions (the "
         "original five, plus calm, disgusted and surprised if it has them), shuffled, up to 5 "
         "replays, full screen, faces in a circle without key numbers, English captions, the calm "
-        "gradient, no pacing, audiovisual -- and the experimenter. The folders, the Volume and "
-        "your names and keys for the emotions stay."),
+        "gradient, no pacing, audiovisual. The folders, the experimenter, the Volume and your "
+        "names and keys for the emotions stay."),
     "proceed": "Save these settings and start the session in its own window.",
 }
 
@@ -469,6 +470,7 @@ class ConfigWindow(FitsText, QWidget):
         self.setStyleSheet(_STYLE)
         self.resize(1080, 780)
         self._build()
+        roomy_drop_downs(self)
         self.apply_settings(ExperimentSettings())    # the defaults have one home: config.py
         notice = ""
         if os.path.exists(self.settings_path):
@@ -643,13 +645,16 @@ class ConfigWindow(FitsText, QWidget):
         for box_ in self.emotion_boxes.values():
             box_.toggled.connect(self._on_emotions_changed)
         self._on_replays_toggled(self.allow_replays.isChecked())
-        # Two lines' room for the line under the Stimulus folder, whatever it says: as
-        # tall as the label itself makes two lines (now that it is in the window, in
-        # the theme's type).
-        self.stimulus_count.ensurePolished()
-        self.stimulus_count.setText("two\nlines")
-        self.stimulus_count.setMinimumHeight(self.stimulus_count.sizeHint().height())
-        self.stimulus_count.setText("")
+        # Proceed is as wide as its longest label ("Start Familiarization"): the buttons
+        # beside it don't shift when the mode changes what it says.
+        self.proceed_btn.ensurePolished()
+        said = self.proceed_btn.text()
+        widths = []
+        for label in _PROCEED_LABELS.values():
+            self.proceed_btn.setText(label)
+            widths.append(self.proceed_btn.sizeHint().width())
+        self.proceed_btn.setText(said)
+        self.proceed_btn.setMinimumWidth(max(widths))
         self.save_dir.editingFinished.connect(self._on_save_dir_changed)
         self.audio_dir.editingFinished.connect(self._on_stimulus_dir_changed)
 
@@ -663,11 +668,9 @@ class ConfigWindow(FitsText, QWidget):
         self._tip(tips["new_id"], self.new_id_btn)
         self.experimenter = QLineEdit()
         self.audio_dir = QLineEdit()            # the stimulus folder (the setting's old name)
-        self.stimulus_count = QLabel()
-        self.stimulus_count.setWordWrap(True)
         # Room for two lines, always ("16 stimuli, all with video" and where they
         # are from): the window doesn't change size between a short line and that.
-        self.stimulus_count.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        self.stimulus_count = SteadyLabel()
         # The sets that come with the app, as links: "Bundled examples: sound clips · audiovisual clips".
         self._bundled_sets = {"sound": ("sound clips", _bundled_audio_dir()),
                               "audiovisual": ("audiovisual clips", audiovisual_dir())}
@@ -692,7 +695,9 @@ class ConfigWindow(FitsText, QWidget):
         self.present.currentIndexChanged.connect(self._on_present_chosen)
         self._tip(tips["present"], self.present)
         self.save_dir = QLineEdit()
-        self.caption = QComboBox(); self.caption.addItems(_CAPTIONS)
+        self.caption = QComboBox()
+        for label, value in _CAPTION_ITEMS:
+            self.caption.addItem(label, value)
         self.faces = QComboBox()                # the answer faces' arrangement (core/layout.py)
         for label, value in _LAYOUT_ITEMS:
             self.faces.addItem(label, value)
@@ -822,10 +827,15 @@ class ConfigWindow(FitsText, QWidget):
             self.mode.setCurrentIndex(index)
 
     def _on_mode_changed(self, *_args) -> None:
-        """Proceed's label, and the options of this mode only (the rest are hidden)."""
+        """Proceed's label, and Practice's own option (greyed out in the other modes).
+
+        Nothing comes, goes or changes width with the mode: Retry until correct
+        stays in its row, and Proceed is as wide as its longest label, so the
+        boxes under Session and the buttons beside Proceed stay where they are.
+        """
         mode = self._mode_value()
         self.proceed_btn.setText(_PROCEED_LABELS[mode])
-        self.retry.setVisible(mode == "active")
+        self.retry.setEnabled(mode == "active")
 
     def _on_replays_toggled(self, on: bool) -> None:
         """The limit shows only while replays are allowed (it keeps its number meanwhile)."""
@@ -1211,13 +1221,13 @@ class ConfigWindow(FitsText, QWidget):
     def settings_from_form(self) -> ExperimentSettings:
         return ExperimentSettings(
             participant=self.participant.text().strip() or next_participant_id(self._save_folder()),
-            experimenter=self.experimenter.text().strip() or DEFAULT_EXPERIMENTER,
+            experimenter=self.experimenter.text().strip() or "APPstaff",
             # The bundled clips / default save folder are stored as "" ("use the
             # default"), never as this install's absolute path: after an upgrade
             # or a move, that path would point at a stale or missing copy.
             audio_dir=_stimulus_setting(self.audio_dir.text().strip()),
             save_dir=_unless_default(self.save_dir.text().strip(), _default_save_dir()),
-            caption=self.caption.currentText(),
+            caption=self.caption.currentData(),
             fullscreen=self.fullscreen.isChecked(),
             shuffle=self.shuffle.isChecked(),
             allow_replays=self.allow_replays.isChecked(),
@@ -1248,8 +1258,8 @@ class ConfigWindow(FitsText, QWidget):
         self.experimenter.setText(s.experimenter)
         self.audio_dir.setText(resolve_stimulus_dir(s.audio_dir) if s.audio_dir else "")
         self.save_dir.setText(s.save_dir)
-        if s.caption in _CAPTIONS:
-            self.caption.setCurrentText(s.caption)
+        if self.caption.findData(s.caption) >= 0:
+            self.caption.setCurrentIndex(self.caption.findData(s.caption))
         self.fullscreen.setChecked(s.fullscreen)
         self.shuffle.setChecked(s.shuffle)
         self.amp_visualizer.setChecked(s.amp_visualizer)
@@ -1292,21 +1302,20 @@ class ConfigWindow(FitsText, QWidget):
         return ""
 
     def _reset_settings(self) -> None:
-        """Every session option and the experimenter back to their defaults; the folders and Volume stay."""
+        """Every session option back to its default; the folders, experimenter and Volume stay."""
         choice = self._choose(
             "Reset to defaults?",
             "Every session option goes back to its default: Test with the folder's emotions, "
             "shuffled, up to 5 replays, full screen, faces in a circle without key numbers, "
-            f"English captions, the calm gradient, no pacing, audiovisual -- and the experimenter "
-            f"to {DEFAULT_EXPERIMENTER}.",
-            "Kept: the stimulus and save folders, the Volume (your SPL calibration depends on "
-            "it) and your names and keys for the emotions.",
+            "English captions, the calm gradient, no pacing, audiovisual.",
+            "Kept: the stimulus and save folders, the experimenter, the Volume (your SPL "
+            "calibration depends on it) and your names and keys for the emotions.",
             ["Reset", "Cancel"],
         )
         if choice != "Reset":
             return
         self.apply_settings(replace(
-            ExperimentSettings(),
+            ExperimentSettings(), experimenter=self.experimenter.text(),
             audio_dir=self.audio_dir.text(), save_dir=self.save_dir.text(),
             volume=self.volume.value(), emotion_names=dict(self._emotion_names),
             keys=dict(self._keys)))

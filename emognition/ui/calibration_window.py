@@ -97,8 +97,9 @@ from .calibration_help import (
 )
 from .clip_check import ClipCheckTab
 from .emotions_tab import EmotionsTab
+from .fit import SteadyLabel
 from .jobs import Job
-from .theme import apply_theme
+from .theme import apply_theme, roomy_drop_downs
 
 # Layout and accents only; colours, fields and popups come from the shared theme.
 _STYLE = """
@@ -125,10 +126,19 @@ QPushButton#secondary:disabled { background: #f2f2f7; color: #a3a3b8; }
 _COLUMNS = {"duration": "Duration (s)", "lead": "Before speech (ms)", "tail": "After speech (ms)",
             "peak": "Peak (dBFS)"}
 
+# A column is as wide as its longest text, up to this: a BIDS-style file name runs to
+# sixty characters and would push every other column out of sight.
+_COLUMN_MAX = 260
+
+
 def _table(headers: list[str], tips: list[str] | None = None) -> QTableWidget:
     t = QTableWidget(0, len(headers))
     _set_headers(t, headers, tips)
     t.horizontalHeader().setStretchLastSection(True)
+    # One line a row, a long text ending in an ellipsis: a name keeps its start, which
+    # says who and which emotion (the whole of it is in the cell's tooltip).
+    t.setWordWrap(False)
+    t.setTextElideMode(Qt.TextElideMode.ElideRight)
     t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
     t.setAlternatingRowColors(True)
     t.verticalHeader().setVisible(False)
@@ -145,17 +155,33 @@ def _set_headers(table: QTableWidget, headers: list[str], tips: list[str] | None
 
 
 def _fill(table: QTableWidget, rows: list[list[str]]) -> None:
+    """Put *rows* in *table*, leaving it scrolled where it was (a refresh isn't a jump to the top)."""
+    across, down = table.horizontalScrollBar().value(), table.verticalScrollBar().value()
     table.setRowCount(len(rows))
     for r, row in enumerate(rows):
         for c, val in enumerate(row):
-            table.setItem(r, c, QTableWidgetItem(val))
+            item = QTableWidgetItem(val)
+            item.setToolTip(val)                           # the whole text, where a column cuts it
+            table.setItem(r, c, item)
     table.resizeColumnsToContents()
+    for c in range(table.columnCount() - 1):               # (the last column takes what is left)
+        if table.columnWidth(c) > _COLUMN_MAX:
+            table.setColumnWidth(c, _COLUMN_MAX)
+    table.horizontalScrollBar().setValue(across)
+    table.verticalScrollBar().setValue(down)
+
+
+def _set_help(browser: QTextBrowser, html: str) -> None:
+    """New text for a "How it works" panel, left scrolled where the reader was."""
+    at = browser.verticalScrollBar().value()
+    browser.setHtml(html)
+    browser.verticalScrollBar().setValue(min(at, browser.verticalScrollBar().maximum()))
 
 
 def _status() -> QLabel:
-    label = QLabel("")
+    """A tab's status line: always two lines tall, so what is under it never moves (ui/fit.py)."""
+    label = SteadyLabel("")
     label.setObjectName("status")
-    label.setWordWrap(True)
     return label
 
 
@@ -272,7 +298,7 @@ class CalibrationWindow(QWidget):
         # What each tab shows, and for which folder (each refreshes when shown).
         self._stim_for: str | None = None
         self._plan = None
-        self._plan_for: str | None = None
+        self._plan_for: tuple | None = None     # what the plan on show was made for (_loudness_key)
         self._written_dir: str | None = None
         self._tone_rms: float | None = None
         self._tone_for: str | None = None
@@ -284,7 +310,8 @@ class CalibrationWindow(QWidget):
         self._last_folder = self.folder.text()
         browse = self._button("Browse...", "Choose the stimulus folder.", secondary=True)
         browse.clicked.connect(self._browse)
-        self.folder_info = _status()
+        self.folder_info = QLabel("")           # ("16 clips, 16 with video": one line, beside the folder)
+        self.folder_info.setObjectName("status")
         self.folder_info.setWordWrap(False)
         self.use_btn = self._button("Use for sessions", TIPS["use_for_sessions"], secondary=True)
         self.use_btn.clicked.connect(self._use_for_sessions)
@@ -313,6 +340,7 @@ class CalibrationWindow(QWidget):
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addWidget(self.tabs)
+        roomy_drop_downs(self)
         self._count_files()
 
     # -- building blocks --------------------------------------------------
@@ -639,35 +667,46 @@ class CalibrationWindow(QWidget):
         self.pad_after.setEnabled(self.trim_after.isChecked())
         self._on_method_changed(0)
 
+    def _loudness_key(self) -> tuple:
+        """Everything a plan depends on: the folder and the adjustments as they are set now."""
+        return (self.folder.text(), self.method.currentData(), self.equalise.isChecked(),
+                self.trim_before.isChecked(), self.trim_after.isChecked(),
+                self.pad_before.value(), self.pad_after.value())
+
     def _preview_loudness(self, queue: bool = False) -> None:
-        folder = self.folder.text()
+        key = self._loudness_key()
+        folder, method, equalise, before, after, pad_before_ms, pad_after_ms = key
         out = _calibrated_dir(folder)
-        method = self.method.currentData()
-        before, after, equalise = (self.trim_before.isChecked(), self.trim_after.isChecked(),
-                                   self.equalise.isChecked())
-        pad_s, pad_end_s = self.pad_before.value() / 1000.0, self.pad_after.value() / 1000.0
-        self._start_task(lambda job: (folder, plan_batch(folder_sources(folder), out, method=method,
-                                                         trim_start=before, trim_end=after,
-                                                         normalize=equalise, pad_s=pad_s,
-                                                         pad_end_s=pad_end_s, progress=job.report)),
+        self._start_task(lambda job: (key, plan_batch(folder_sources(folder), out, method=method,
+                                                      trim_start=before, trim_end=after,
+                                                      normalize=equalise, pad_s=pad_before_ms / 1000.0,
+                                                      pad_end_s=pad_after_ms / 1000.0,
+                                                      progress=job.report)),
                          self._show_plan, self._loudness_failed, self.loud_status,
                          "Analysing recordings...", queue=queue)
 
     def _show_plan(self, result) -> None:
-        folder, plan = result
-        self._plan, self._plan_for, self._written_dir = plan, folder, None
+        key, plan = result
+        if key != self._loudness_key():
+            # A box was ticked or a margin changed while this was being worked out: it
+            # is a plan for settings that are no longer on screen. Showing it -- and
+            # letting Apply write it -- would be wrong; work out the one that is asked for.
+            self._plan_for = None
+            QTimer.singleShot(0, lambda: self._preview_loudness(queue=True))
+            return
+        self._plan, self._plan_for, self._written_dir = plan, key, None
         self.use_calibrated.hide()
         self.use_calibrated_sessions.hide()
         if not plan.clips:
             self.strip.set_metrics([])
             _fill(self.loud_table, [])
-            self.loud_help.setHtml(loudness_help())
+            _set_help(self.loud_help, loudness_help())
             self.loud_status.setText("No sound files or videos in this folder.")
             return
         metrics = before_after(plan)
         self.strip.set_metrics(metrics, measured=False)
         self._fill_loudness_table(plan, metrics)
-        self.loud_help.setHtml(loudness_help(plan))
+        _set_help(self.loud_help, loudness_help(plan))
         gains = [plan.gain_applied_db(c) for c in plan.clips]
         loud = next(m for m in metrics if m.key == "loudness")
         unit = "LU" if loud.unit == "LUFS" else "dB"
@@ -719,7 +758,7 @@ class CalibrationWindow(QWidget):
         if self._plan is None:
             self.loud_status.setText("Press Preview first to see what would change.")
             return
-        if self._plan_for != self.folder.text():
+        if self._plan_for != self._loudness_key():
             self.loud_status.setText("The folder or settings changed since the preview: press Preview again.")
             return
         plan = self._plan
@@ -846,10 +885,10 @@ class CalibrationWindow(QWidget):
         self._tone_rms, self._tone_for = rms, folder
         if rms <= 0:
             self.tone_level.setText("No recordings found to match.")
-            self.tone_help.setHtml(tone_help(None, self._volume))
+            _set_help(self.tone_help, tone_help(None, self._volume))
             return
         self.tone_level.setText(tone_numbers(rms, self._volume))
-        self.tone_help.setHtml(tone_help(rms, self._volume))
+        _set_help(self.tone_help, tone_help(rms, self._volume))
         self.tone_status.setText("")
 
     def _measured_then_play(self, result) -> None:
@@ -980,7 +1019,7 @@ class CalibrationWindow(QWidget):
             self._inspect_stimuli()
         elif tab == 1 and self.clip_check.folder != folder:
             self.clip_check.refresh(folder)
-        elif tab == 2 and self._plan_for != folder:
+        elif tab == 2 and self._plan_for != self._loudness_key():
             self._preview_loudness(queue=True)
         elif tab == 3 and self._tone_for != folder:
             self._measure_tone(queue=True)

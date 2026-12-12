@@ -52,6 +52,7 @@ from ..naming.importer import (
     set_aside_in,
 )
 from .fit import FitsText
+from .theme import roomy_drop_downs
 from .jobs import Job
 
 _STYLE = """
@@ -112,6 +113,7 @@ class ImportDialog(FitsText, QDialog):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._build()
+        roomy_drop_downs(self)
 
     # -- layout ---------------------------------------------------------------------------
 

@@ -58,6 +58,7 @@ from ..core.keys import NEXT, REPLAY, action_label, clean_keys
 from ..imaging import faces
 from ..imaging.faces import render_face
 from .calibration_help import TIPS
+from .fit import SteadyLabel
 from .key_field import KeyField
 
 # The faces are shown this large (and drawn twice that, for sharp HiDPI screens).
@@ -151,9 +152,9 @@ class EmotionsTab(QWidget):
         self.reset_keys_btn.setObjectName("secondary")
         self.reset_keys_btn.setToolTip(TIPS["reset_keys"])
         self.reset_keys_btn.clicked.connect(self.reset_keys)
-        self.status = QLabel("")
+        self.status = SteadyLabel("")           # beside the buttons, with room for a two-line answer
         self.status.setObjectName("status")
-        self.status.setWordWrap(True)
+        self.status.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         buttons = QHBoxLayout()
         buttons.addWidget(self.reset_btn)
         buttons.addWidget(self.reset_keys_btn)

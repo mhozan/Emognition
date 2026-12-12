@@ -161,6 +161,56 @@ def test_each_adjustment_has_its_tick_and_the_padding_can_be_changed(app, calib,
     assert calib.loud_status.text().startswith("Nothing to apply") and calib._busy is None
 
 
+def test_the_loudness_tab_holds_still_as_its_adjustments_are_ticked(app, calib, two_clips):
+    """Its status line was one line or two (and a pixel or two taller with an arrow in it), so the
+    charts and the table under it jumped at every tick; and each new preview sent the help panel and
+    the table back to their tops."""
+    calib.folder.setText(str(two_clips))
+    calib.resize(1100, 760)
+    calib.show()
+    calib.tabs.setCurrentIndex(2)
+
+    def settled():
+        assert _wait(app, lambda: calib._busy is None and not calib._refresh_after_task
+                     and calib._plan_for == calib._loudness_key())
+        for _ in range(6):
+            app.processEvents()
+        return [(w.mapTo(calib, w.rect().topLeft()).y(), w.height())
+                for w in (calib.loud_status, calib.strip, calib.loud_table, calib.apply_btn)]
+
+    opened = settled()
+    calib.loud_help.verticalScrollBar().setValue(120)             # the experimenter is reading further down
+    for box in (calib.equalise, calib.trim_before, calib.trim_after):
+        box.setChecked(False)
+        assert settled() == opened, box.text()
+    assert "nothing to apply" in calib.loud_status.text()          # (the longest message it has)
+    for box in (calib.equalise, calib.trim_before, calib.trim_after):
+        box.setChecked(True)
+        assert settled() == opened, box.text()
+    assert calib.loud_help.verticalScrollBar().value() == 120      # ...and still is
+
+
+def test_a_preview_overtaken_by_a_change_is_neither_shown_nor_applied(app, calib, two_clips):
+    """Boxes ticked while a preview is being worked out: what comes back is a plan for settings that
+    are no longer on screen. It used to be shown as current -- and Apply would have written it."""
+    calib.folder.setText(str(two_clips))
+    calib._preview_loudness()
+    assert calib._busy is not None
+    calib.trim_before.setChecked(False)                 # ...while it runs
+    calib.equalise.setChecked(False)
+    assert _wait(app, lambda: calib._busy is None and calib._plan is not None
+                 and calib._plan_for == calib._loudness_key())
+    plan = calib._plan
+    assert (plan.trim_start, plan.trim_end, plan.normalize) == (False, True, False)    # the boxes as they are
+    assert "levels left as they are" in calib.loud_status.text()
+
+    calib.pad_after.blockSignals(True)                  # a margin changed, and no new preview yet
+    calib.pad_after.setValue(250)
+    calib.pad_after.blockSignals(False)
+    calib._apply_loudness()
+    assert "press Preview again" in calib.loud_status.text() and calib._busy is None
+
+
 def test_a_video_is_calibrated_through_its_sound_and_copied(app, calib, tmp_path):
     from emognition.video.synth import grey_frames, write_clip
 

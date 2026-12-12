@@ -680,7 +680,7 @@ app's Volume) until the meter reads your protocol's level, e.g. 65 dB SPL.
 Slow time weighting gives a steady reading; at 1 kHz the A, C and Z weightings
 are all 0 dB, so any of them reads the same.</li>
 <li>Then leave every volume control alone for all sessions. Changing the app's
-Volume from 0.80 to 0.60 lowers every clip by 2.5 dB.</li>
+Volume from 1.00 to 0.75 lowers every clip by 2.5 dB.</li>
 </ol>
 
 <h3>Which folder</h3>

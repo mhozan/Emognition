@@ -40,9 +40,9 @@ DEFAULT_LAYOUT = "ring"
 # a participant control). The setup window starts at full scale, 1.0: see
 # ExperimentSettings.
 DEFAULT_VOLUME = 0.8
-# Who runs the sessions, unless the setup window says otherwise (it is what the
-# window starts with, what an empty field means, and what Reset to defaults
-# puts back).
+# The experimenter a new installation starts with: MH, an homage to Emognition's
+# creator. It is only ever the first run's value -- Reset to defaults leaves the
+# experimenter alone, and an emptied field is the original's "APPstaff".
 DEFAULT_EXPERIMENTER = "MH"
 
 # Participant IDs are pre-filled BIDS style: sub-001, sub-002, ...

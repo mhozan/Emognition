@@ -93,6 +93,7 @@ from ..imaging.clips import clip_card
 from .audition import AuditionPlayer
 from .calibration_charts import CARD_H, CARD_W, FLAG_INK, ClipDetail, card_tooltip, range_text
 from .calibration_help import TIPS, minus
+from .fit import SteadyLabel
 from .jobs import Job
 
 SORT_ROLE = Qt.ItemDataRole.UserRole          # what a column sorts by
@@ -554,9 +555,8 @@ class ClipCheckTab(QWidget):
         self.flagged_only = QCheckBox("Flagged only")
         self.flagged_only.setToolTip(TIPS["flagged_only"])
         self.flagged_only.toggled.connect(self._on_flagged_only)
-        self.status = QLabel("")
+        self.status = SteadyLabel("")           # two lines' room: the table under it never moves
         self.status.setObjectName("status")
-        self.status.setWordWrap(True)
 
         self.table_model = ClipTable(self)
         self.proxy = _ClipFilter(self)

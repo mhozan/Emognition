@@ -21,7 +21,7 @@ stylesheets then only add layout and accents.
 from __future__ import annotations
 
 from PyQt6.QtGui import QColor, QPalette
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QComboBox, QStyledItemDelegate, QWidget
 
 from .assets import ui_icon_path
 
@@ -78,7 +78,10 @@ QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     border-radius: 7px; padding: 6px 8px; min-height: 18px;
 }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {ACCENT}; }}
-QComboBox {{ padding-right: 28px; }}
+/* combobox-popup: 0 -- a drop-down is a list under its box, a few rows tall, that scrolls.
+   (Left to the style it is a menu of every item: the Background list, some forty pictures,
+   was as tall as the screen and covered the window.) */
+QComboBox {{ padding-right: 28px; combobox-popup: 0; }}
 QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right;
                        width: 26px; border: none; }}
 QComboBox::down-arrow {{ image: {_url("arrow-down")}; width: 10px; height: 10px; }}
@@ -110,6 +113,9 @@ QComboBox QAbstractItemView {{
     background: {PAPER}; color: {INK}; border: 1px solid {BORDER};
     selection-background-color: {ACCENT}; selection-color: #ffffff; outline: none;
 }}
+/* (Rows this tall need roomy_drop_downs(): Qt's own delegate for a drop-down ignores ::item.) */
+QComboBox QAbstractItemView::item {{ min-height: 26px; padding: 1px 8px; }}
+QComboBox QAbstractItemView::item:selected {{ background: {ACCENT}; color: #ffffff; }}
 QCheckBox:disabled, QRadioButton:disabled, QLabel:disabled {{ color: {DISABLED}; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled {{
     color: {DISABLED}; background: #f2f2f7;
@@ -126,6 +132,17 @@ def light_palette() -> QPalette:
             palette.setColor(group, role, QColor(normal))
         palette.setColor(groups.Disabled, role, QColor(disabled))
     return palette
+
+
+def roomy_drop_downs(window: QWidget) -> None:
+    """Give every drop-down in *window* rows as roomy as its box (call once the window is built).
+
+    A drop-down's list is drawn by a delegate of Qt's own that takes no notice
+    of the stylesheet, so its rows stay as tight as the type; a styled delegate
+    takes the ``::item`` rule above.
+    """
+    for combo in window.findChildren(QComboBox):
+        combo.setItemDelegate(QStyledItemDelegate(combo))
 
 
 def apply_theme(app: QApplication) -> QApplication:

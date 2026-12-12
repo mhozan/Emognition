@@ -24,7 +24,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PyQt6.QtWidgets")
 
 from emognition.ui.config_window import configure_app  # noqa: E402
-from emognition.ui.fit import FitsText, fit_height, needed_height  # noqa: E402
+from emognition.ui.fit import FitsText, SteadyLabel, fit_height, needed_height  # noqa: E402
 
 LONG = "A sentence that is long enough to need several lines in a narrow window. " * 6
 
@@ -120,3 +120,28 @@ def test_a_layout_whose_height_does_not_depend_on_its_width_needs_nothing(app):
     QtWidgets.QVBoxLayout(w).addWidget(QtWidgets.QPushButton("OK"))
     assert needed_height(w) == 0 and needed_height(QtWidgets.QWidget()) == 0
     w.deleteLater()
+
+
+def test_a_steady_label_is_as_tall_for_one_word_as_for_two_lines(app):
+    """A status line that is one line now and two at the next message moves everything under it."""
+    holder = QtWidgets.QWidget()
+    label = SteadyLabel("One line.")
+    under = QtWidgets.QPushButton("under it")
+    layout = QtWidgets.QVBoxLayout(holder)
+    layout.addWidget(label)
+    layout.addWidget(under)
+    layout.addStretch(1)
+    holder.resize(360, 300)
+    holder.show()
+    _settle(app)
+    one_line = (label.height(), under.geometry().top())
+    for text in ("", "A line \u2192 with an arrow and a minus \u2212 from another font",
+                 "Two lines of it: " + "word " * 14):
+        label.setText(text)
+        _settle(app)
+        assert (label.height(), under.geometry().top()) == one_line, text
+    label.setText("Three lines and more: " + "word " * 40)          # nothing is cut off: it grows
+    _settle(app)
+    assert label.height() > one_line[0] and label.height() >= label.heightForWidth(label.width())
+    holder.hide()
+    holder.deleteLater()

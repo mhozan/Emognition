@@ -304,19 +304,21 @@ def test_monitor_carries_counts_across_a_resume(app):
     assert m._lbl_trial.text() == "8 / 20" and "6 / 8" in m._lbl_accuracy.text()
 
 
-def test_modes_are_named_for_what_they_do_and_show_only_their_options(window):
+def test_modes_are_named_for_what_they_do_and_offer_only_their_options(window):
+    """Practice's own option stays in its place and is greyed out in the other modes (hidden, it
+    pushed the boxes under it up and down as the mode changed)."""
     items = [window.mode.itemText(i) for i in range(window.mode.count())]
     assert items == ["Familiarization (answer shown)", "Practice (with feedback)", "Test (no feedback)"]
-    assert window._mode_value() == "test" and window.retry.isHidden()        # the default
+    assert window._mode_value() == "test" and not window.retry.isEnabled()   # the default
     window._select_mode("passive")
-    assert window.retry.isHidden() and window.proceed_btn.text() == "Start Familiarization"
+    assert not window.retry.isEnabled() and window.proceed_btn.text() == "Start Familiarization"
     window._select_mode("active")
-    assert not window.retry.isHidden() and window.proceed_btn.text() == "Start Practice"
+    assert window.retry.isEnabled() and window.proceed_btn.text() == "Start Practice"
     window.retry.setChecked(True)
     s = window.settings_from_form()
     assert s.mode == "active" and s.retry_until_correct
     window.apply_settings(ExperimentSettings(mode="test", retry_until_correct=False))
-    assert not window.retry.isChecked() and window.retry.isHidden()
+    assert not window.retry.isChecked() and not window.retry.isEnabled() and not window.retry.isHidden()
     assert not hasattr(window, "practice")                    # no practice trials any more
 
 
@@ -422,7 +424,7 @@ def test_clear_puts_unfinished_sessions_away_without_deleting_them(window, tmp_p
     assert window.participant.text() == "sub-005"          # a cleared session's ID stays used
 
 
-def test_reset_restores_the_defaults_and_the_experimenter_but_keeps_folders_and_volume(window, tmp_path):
+def test_reset_restores_the_defaults_but_keeps_folders_experimenter_and_volume(window, tmp_path):
     window.apply_settings(ExperimentSettings(mode="active", shuffle=False, allow_replays=False, max_replays=9,
                                              fullscreen=False, caption="spanish", slideshow=True,
                                              key_numbers=True))
@@ -434,11 +436,12 @@ def test_reset_restores_the_defaults_and_the_experimenter_but_keeps_folders_and_
     s = window.settings_from_form()
     assert (s.mode, s.shuffle, s.allow_replays, s.max_replays, s.fullscreen, s.caption, s.slideshow,
             s.key_numbers) == ("test", True, True, 5, True, "english", False, False)
-    # The experimenter goes back to the default like the options; the folders and the Volume (an SPL
-    # calibration depends on it: a reset must not make sessions louder) stay.
-    assert (s.experimenter, s.audio_dir, s.volume) == ("MH", str(tmp_path), 0.55)
-    window.experimenter.setText("   ")                                    # an empty field means the default
-    assert window.settings_from_form().experimenter == "MH"
+    # Who runs the sessions is not a session option: it stays, like the folders and the Volume (an
+    # SPL calibration depends on it: a reset must not make sessions louder). "MH" is only what a new
+    # installation starts with.
+    assert (s.experimenter, s.audio_dir, s.volume) == ("Dr. K", str(tmp_path), 0.55)
+    window.experimenter.setText("   ")                                    # an emptied field: the original's word
+    assert window.settings_from_form().experimenter == "APPstaff"
     assert ExperimentSettings.load(window.settings_path).mode == "test"      # and saved
 
 
@@ -536,34 +539,90 @@ def test_the_stimulus_folder_is_counted_and_present_is_a_choice_only_for_videos(
     assert window.present.isEnabled() and window.present.currentData() == "video"
 
 
-def test_the_window_keeps_its_size_whatever_is_ticked(app, window):
-    """Options that came and went changed their row's height, and Present its whole row: the window
-    grew at a tick or a click on a bundled set, and jumped on the screen. Every one keeps its place now,
-    and the line under the Stimulus folder always has room for two lines."""
+def _places(app, window) -> dict:
+    """Where everything in the setup window is: the window, its boxes, and every control it names."""
+    for _ in range(8):
+        app.processEvents()
+    places = {"window": (window.width(), window.height())}
+    for box in window.findChildren(QtWidgets.QGroupBox):
+        places["box " + box.title()] = box.geometry().getRect()
+    for name, widget in vars(window).items():
+        if isinstance(widget, QtWidgets.QWidget) and widget is not window and widget.isVisibleTo(window):
+            corner = widget.mapTo(window, widget.rect().topLeft())
+            places[name] = (corner.x(), corner.y(), widget.width(), widget.height())
+    return places
+
+
+def test_nothing_in_the_window_moves_whatever_is_ticked_or_chosen(app, window):
+    """The window used to jump: options that came and went changed their row's height and so the
+    window's; Present came and went with a row of its own; Retry until correct pushed the boxes under
+    Session down; Proceed changed width with its label and pushed the buttons beside it; the line under
+    the Stimulus folder was one line or two. Now every control keeps its place, whatever is done."""
     window.show()
+    opened = _places(app, window)
 
-    def size():
-        for _ in range(6):
-            app.processEvents()
-        return window.width(), window.height()
+    def moved(step: str) -> list:
+        now = _places(app, window)
+        return [(step, name, opened[name], now[name]) for name in opened if name in now and now[name] != opened[name]]
 
-    opened = size()
-    steps = {
-        "Slideshow ticked": lambda: window.slideshow.setChecked(True),
-        "Slideshow unticked": lambda: window.slideshow.setChecked(False),
-        "replays off": lambda: window.allow_replays.setChecked(False),
-        "replays on": lambda: window.allow_replays.setChecked(True),
-        "Practice": lambda: window._select_mode("active"),
-        "Familiarization": lambda: window._select_mode("passive"),
-        "Test": lambda: window._select_mode("test"),
-        "the audiovisual examples (two lines, Present a choice)": lambda: window.bundled.linkActivated.emit("audiovisual"),
-        "the sound examples (one line, Present greyed out)": lambda: window.bundled.linkActivated.emit("sound"),
-    }
-    for name, step in steps.items():
-        step()
-        assert size() == opened, name
+    problems = []
+    for name, box in [(n, w) for n, w in vars(window).items() if isinstance(w, QtWidgets.QCheckBox)]:
+        box.toggle()
+        problems += moved(f"{name} ticked")
+        box.toggle()
+        problems += moved(f"{name} back")
+    for name in ("mode", "faces", "caption", "background", "present"):
+        combo = getattr(window, name)
+        start = combo.currentIndex()
+        for index in range(min(combo.count(), 6)):
+            combo.setCurrentIndex(index)
+            problems += moved(f"{name}: {combo.itemText(index)}")
+        combo.setCurrentIndex(start)
+    window.bundled.linkActivated.emit("audiovisual")            # two lines under the folder; Present a choice
+    problems += moved("the audiovisual examples")
+    for index in range(window.present.count()):
+        window.present.setCurrentIndex(index)
+        problems += moved(f"present: {window.present.itemText(index)}")
+    window.bundled.linkActivated.emit("sound")                  # one line; Present greyed out
+    problems += moved("the sound examples")
+    window._say("Settings reset to their defaults.")
+    problems += moved("a message at the bottom")
+    assert not problems, problems[:4]
+    # What is there in place, not hidden away: Present and Practice's own option.
+    assert window.present.isVisibleTo(window) and not window.present.isEnabled()
+    assert window.retry.isVisibleTo(window) and not window.retry.isEnabled()
+    window._select_mode("active")
+    assert window.retry.isEnabled()
     assert window.slideshow_options.isHidden() and window.slideshow_options.sizePolicy().retainSizeWhenHidden()
-    assert window.stimulus_count.height() >= 2 * window.stimulus_count.fontMetrics().height()
+
+
+def test_a_drop_down_is_a_short_list_under_its_box(app, window):
+    """Left to the style, a drop-down was a menu of every item: Background's forty pictures made one
+    as tall as the screen, over the window."""
+    window.show()
+    for _ in range(8):
+        app.processEvents()
+    combo = window.background
+    option = QtWidgets.QStyleOptionComboBox()
+    combo.initStyleOption(option)
+    assert not combo.style().styleHint(QtWidgets.QStyle.StyleHint.SH_ComboBox_Popup, option, combo)
+    assert combo.count() > combo.maxVisibleItems() >= 8          # more pictures than rows: it scrolls
+    assert isinstance(combo.itemDelegate(), QtWidgets.QStyledItemDelegate)       # (roomy rows: ui/theme.py)
+    combo.showPopup()
+    for _ in range(8):
+        app.processEvents()
+    popup = combo.view().window()
+    assert popup.height() < window.height() / 2 and popup.width() <= combo.width() + 4
+    combo.hidePopup()
+
+
+def test_the_caption_reads_as_a_language_and_is_saved_as_before(window):
+    labels = [window.caption.itemText(i) for i in range(window.caption.count())]
+    assert labels == ["English (default)", "Spanish", "Chinese (Traditional)", "None"]
+    assert window.settings_from_form().caption == "english"
+    for value in ("spanish", "mandarin", "none", "english"):       # the values on the command line and in the logs
+        window.apply_settings(ExperimentSettings(caption=value))
+        assert window.caption.currentData() == value and window.settings_from_form().caption == value
 
 
 def _has_its_due(widget) -> bool:

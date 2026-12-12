@@ -6,7 +6,7 @@
 # as published by the Free Software Foundation, either version 3 of the
 # License, or (at your option) any later version. See the LICENSE file.
 
-"""Windows that stay tall enough for their wrapped text.
+"""Windows that stay tall enough for their wrapped text, and lines of text that keep their place.
 
 A label that wraps needs more height the narrower it is and the longer its text
 gets. Qt works that out *inside* a window -- a layout asks each label how tall
@@ -22,12 +22,16 @@ be at this width? -- and makes the answer the window's minimum height; Qt
 itself then grows a window that is shorter than its minimum. :class:`FitsText`
 does that whenever the answer may have changed: the window is shown or resized,
 or something inside it asks to be laid out again.
+
+The other half of a window that holds still is a status line that doesn't push
+its neighbours about: :class:`SteadyLabel` always has room for two lines,
+whatever it says at the moment.
 """
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtCore import QEvent, Qt
+from PyQt6.QtWidgets import QLabel, QWidget
 
 
 def needed_height(window: QWidget) -> int:
@@ -81,3 +85,45 @@ class FitsText:
     def showEvent(self, event) -> None:  # noqa: N802 (Qt signature)
         super().showEvent(event)
         fit_height(self)                # the first time its width is real
+
+
+class SteadyLabel(QLabel):
+    """A wrapping line of text with room for *lines* lines, whatever it says.
+
+    A status line is one line now and two at the next message -- or two pixels
+    taller, when a character comes from another font (an arrow, a minus sign)
+    -- and each time everything under it moves down and back: the window's
+    contents jump at every tick of a box. This label is as tall for one word
+    as for *lines* full lines, so what is under it stays where it is. A text
+    that needs more still gets it (nothing is ever cut off).
+    """
+
+    # A sample no shorter than any line of text: capitals with accents, descenders,
+    # and the signs that come from fallback fonts.
+    _SAMPLE = "\u00c1gjp \u2192 \u2212 \u00b7"
+
+    def __init__(self, text: str = "", lines: int = 2, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self._lines = max(1, int(lines))
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+
+    def _reserve(self) -> None:
+        """Make room for the lines, measured in the label's own type."""
+        self.ensurePolished()
+        probe = QLabel("\n".join([self._SAMPLE] * self._lines))
+        probe.setFont(self.font())
+        probe.setContentsMargins(self.contentsMargins())
+        probe.setMargin(self.margin())
+        height = probe.sizeHint().height()
+        if height != self.minimumHeight():
+            self.setMinimumHeight(height)
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt signature)
+        self._reserve()                 # by now the theme has given the label its type
+        super().showEvent(event)
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802 (Qt signature)
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange) and self.isVisible():
+            self._reserve()
