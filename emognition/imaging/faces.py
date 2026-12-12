@@ -49,6 +49,7 @@ import importlib.util
 import math
 import os
 import sys
+import unicodedata
 from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
@@ -205,7 +206,19 @@ def latin_font_path() -> str:
 
 @lru_cache(maxsize=32)
 def _font(path: str, size: float, index: int = 0) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(path, size, index=index)
+    """The caption type at *size*, laid out the plain way: one glyph after the other.
+
+    Pillow has a finer layout engine too (Raqm: kerning and shaping by
+    HarfBuzz), and uses it when the computer happens to have the libraries --
+    most Linux desktops do, Pillow's Windows and macOS builds don't. Left to
+    that, a caption drawn here (a renamed emotion's) and the bundled pictures
+    would be spaced differently from one computer to the next. So every caption
+    is set with the basic engine, everywhere: the same word is the same picture
+    on every computer (``tests/test_faces.py`` holds the bundled ones to it).
+    The price is kerning; it also means a name is drawn letter by letter, so
+    :func:`render_face` joins a letter and its accent into one character first.
+    """
+    return ImageFont.truetype(path, size, index=index, layout_engine=ImageFont.Layout.BASIC)
 
 
 def undrawable(text: str, font_path: str | None = None) -> str:
@@ -366,13 +379,13 @@ def draw_caption(draw: ImageDraw.ImageDraw, text: str, k: float, *, latin: str |
     the Latin one (the generator's Chinese set).
     """
     if cjk is not None:
-        font = ImageFont.truetype(cjk[0], CJK_SIZE * k, index=cjk[1])
+        font = _font(cjk[0], CJK_SIZE * k, cjk[1])
         left, top, right, bottom = draw.textbbox((0, 0), text, font=font, anchor="ls")
         y = CJK_MIDDLE * k - (top + bottom) / 2.0
         draw.text((CAPTION_X * k - (left + right) / 2.0, y), text, font=font, fill=TEXT, anchor="ls")
     else:
         path = latin or latin_font_path()
-        font = ImageFont.truetype(path, latin_caption_size(text, path) * k)
+        font = _font(path, latin_caption_size(text, path) * k)
         draw.text((CAPTION_X * k, LATIN_BASELINE * k), text, font=font, fill=TEXT, anchor="ms")
 
 
@@ -396,12 +409,12 @@ def draw_caption_on_rim(image: Image.Image, text: str, k: float, *, latin: str |
     """
     if cjk is not None:
         size = ROUND_CJK_SIZE
-        font = ImageFont.truetype(cjk[0], size * k, index=cjk[1])
+        font = _font(cjk[0], size * k, cjk[1])
         radius, spacing, anchor = ROUND_CJK_RADIUS, ROUND_CJK_RADIUS, "mm"      # glyphs centred on the circle
     else:
         path = latin or latin_font_path()
         size = latin_caption_size(text, path, shape=ROUND)
-        font = ImageFont.truetype(path, size * k)
+        font = _font(path, size * k)
         radius, spacing, anchor = ROUND_BASELINE_RADIUS, _rim_spacing_radius(size), "ms"   # feet on the circle
     cx, cy = ROUND_DISC[0] * k, ROUND_DISC[1] * k
     total = font.getlength(text)
@@ -432,6 +445,8 @@ def render_face(emotion: str, caption: str | None = None, size: int = DEFAULT_SI
         CaptionError: for a caption that can't be drawn (too long, or -- in the
             Latin type -- characters the font lacks).
     """
+    if caption:
+        caption = unicodedata.normalize("NFC", caption)        # "e" + accent -> "é": one glyph, as it is drawn
     if caption and cjk is None:
         lacking = undrawable(caption, latin)
         if lacking:
@@ -495,7 +510,7 @@ def with_key_badge(tile: Image.Image, text: str, *, latin: str | None = None,
     draw.ellipse([c - r, c - r, c + r, c + r], fill=BADGE_EDGE)
     rim = 0.012 * side * k
     draw.ellipse([c - r + rim, c - r + rim, c + r - rim, c + r - rim], fill=BADGE_FILL)
-    font = ImageFont.truetype(latin or latin_font_path(), 1.25 * r)
+    font = _font(latin or latin_font_path(), 1.25 * r)
     draw.text((c, c), text, font=font, fill=BADGE_TEXT, anchor="mm")
     badge = badge.resize((box // k, box // k), Image.Resampling.LANCZOS)
     if shape == ROUND:        # on the disc's rim, up and to the left of its centre

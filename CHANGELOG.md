@@ -117,6 +117,10 @@ release notes there repeat the version's section below.
   text: what the dialog says about a download (the plan, the licence, the
   citation) used to squeeze its fields and buttons onto each other, and a long
   message under the Stimulus folder was cut off.
+- The words under the faces are set the same way on every system (without
+  kerning), so a name of your own is spaced exactly like the bundled words on
+  Windows, macOS and Linux alike. The bundled English and Spanish words moved
+  by a pixel here and there.
 - The HTML report's details card kept one column outside its border when the
   stimulus folder's path was long; long values now wrap, and the five summary
   tiles share one row.

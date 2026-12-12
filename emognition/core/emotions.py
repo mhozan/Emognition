@@ -44,6 +44,7 @@ they are what makes two labs' data comparable.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import IntEnum
@@ -152,7 +153,9 @@ def clean_emotion_names(names: Mapping[object, str] | None) -> dict[Emotion, str
         emotion = key if isinstance(key, Emotion) else emotion_from_word(str(key))
         if emotion is None:
             raise ValueError(f"Unknown emotion: {key}.")
-        name = " ".join(str(name).split())              # no line breaks, no stray spaces
+        # No line breaks, no stray spaces; and a letter typed with a separate accent
+        # becomes the one character it reads as (the caption is drawn letter by letter).
+        name = unicodedata.normalize("NFC", " ".join(str(name).split()))
         if not name or name == emotion.default_label:
             continue
         if len(name) > MAX_NAME_LENGTH:

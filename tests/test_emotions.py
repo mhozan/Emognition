@@ -121,6 +121,13 @@ def test_two_emotions_may_swap_names_only_if_they_end_up_different():
     assert clean_emotion_names({"happy": "Sad", "sad": "Blue"}) == {Emotion.HAPPY: "Sad", Emotion.SAD: "Blue"}
 
 
+def test_a_name_typed_with_a_separate_accent_is_kept_as_the_one_letter_it_reads_as():
+    """(A caption is drawn letter by letter: left as two characters, the accent would stand beside its letter.)"""
+    assert clean_emotion_names({"calm": "Sere\u0301n"}) == {Emotion.CALM: "Ser\u00e9n"}
+    with pytest.raises(ValueError, match="both be called"):          # the two spellings are one name
+        clean_emotion_names({"calm": "Sere\u0301n", "sad": "Ser\u00e9n"})
+
+
 def test_reports_say_the_labs_word_and_keep_the_code(tmp_path):
     from emognition.reports import render_html_report, write_csv_report, write_excel_report
     from openpyxl import load_workbook

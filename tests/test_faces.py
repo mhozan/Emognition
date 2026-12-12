@@ -71,6 +71,38 @@ def test_the_bundled_pictures_are_what_the_drawing_draws(emotion):
         assert not _difference(render_face(emotion.word, CAPTIONS["3"][emotion.word]), bundled)
 
 
+def test_a_caption_is_set_the_same_way_on_every_computer(monkeypatch):
+    """Pillow's finer text layout (Raqm) is there on some computers only -- most Linux desktops, not
+    its Windows and macOS builds -- and spaces letters differently: a caption must not depend on it.
+    (Found when these tests first ran on Windows and macOS: every bundled caption differed.)"""
+    from PIL import ImageFont
+
+    from emognition.imaging import faces
+
+    asked = set()
+    truetype = ImageFont.truetype
+
+    def spy(*args, **kwargs):
+        asked.add(kwargs.get("layout_engine"))
+        return truetype(*args, **kwargs)
+
+    monkeypatch.setattr(ImageFont, "truetype", spy)
+    faces._font.cache_clear()
+    try:
+        tile = render_face("scared", "fearful")
+        render_face("scared", "fearful", shape=ROUND)
+        with_key_badge(tile, "1")
+    finally:
+        faces._font.cache_clear()
+    assert asked == {ImageFont.Layout.BASIC}
+
+
+def test_a_letter_and_its_accent_are_drawn_as_one_character():
+    """Typed as two (e + a combining accent), a name would otherwise get its accent beside the letter."""
+    assert not _difference(render_face("calm", "sere\u0301n"), render_face("calm", "ser\u00e9n"))
+    assert not _difference(render_face("calm", "sere\u0301n", shape=ROUND), render_face("calm", "ser\u00e9n", shape=ROUND))
+
+
 def test_the_eight_faces_are_all_different():
     faces = [render_face(word, size=128) for word in FACE_NAMES]
     for i, a in enumerate(faces):
