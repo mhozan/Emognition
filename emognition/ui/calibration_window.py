@@ -529,19 +529,27 @@ class CalibrationWindow(QWidget):
             self.method.setItemData(self.method.count() - 1, tip, Qt.ItemDataRole.ToolTipRole)
         self.method.setToolTip(TIPS["method"])
         self.method.currentIndexChanged.connect(self._on_method_changed)
-        method_label = QLabel("Equalise")
-        method_label.setToolTip(TIPS["method"])
-        self.trim = QCheckBox("Trim silence, keep")
-        self.trim.setChecked(True)
-        self.trim.setToolTip(TIPS["trim"])
+        # The three adjustments, each with its tick (all on to begin with): the
+        # level, the silence before the speech, the silence after it.
+        self.equalise = QCheckBox("Equalise")
+        self.equalise.setToolTip(TIPS["equalise"])
+        trim_label = QLabel("Trim silence")
+        self.trim_before = QCheckBox("before")
+        self.trim_before.setToolTip(TIPS["trim_before"])
+        self.trim_after = QCheckBox("after the speech,")
+        self.trim_after.setToolTip(TIPS["trim_after"])
+        keep_label = QLabel("keep")
         self.pad = QSpinBox()
         self.pad.setRange(0, 1000)
         self.pad.setSingleStep(10)
         self.pad.setSuffix(" ms")
         self.pad.setValue(round(DEFAULT_PAD_S * 1000))
-        self.pad.setToolTip(TIPS["pad"])
-        self.trim.toggled.connect(self._on_trim_changed)
-        self.pad.valueChanged.connect(self._on_trim_changed)
+        for widget in (keep_label, self.pad):
+            widget.setToolTip(TIPS["pad"])
+        for box in (self.equalise, self.trim_before, self.trim_after):
+            box.setChecked(True)
+            box.toggled.connect(self._on_adjustments_changed)
+        self.pad.valueChanged.connect(self._on_adjustments_changed)
         preview = self._button("Preview", TIPS["preview"])
         preview.clicked.connect(lambda: self._preview_loudness())
         self.apply_btn = self._button("Apply", TIPS["apply"])
@@ -568,8 +576,9 @@ class CalibrationWindow(QWidget):
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addLayout(_row(method_label, self.method, 12, self.trim, self.pad, 12, preview,
-                              self.apply_btn, self.cancel_apply, 12, self.use_calibrated_sessions,
+        layout.addLayout(_row(self.equalise, self.method, 20, trim_label, self.trim_before, self.trim_after,
+                              keep_label, self.pad))
+        layout.addLayout(_row(preview, self.apply_btn, self.cancel_apply, 12, self.use_calibrated_sessions,
                               self.use_calibrated))
         layout.addWidget(self.loud_status)
         layout.addWidget(split, 1)
@@ -618,18 +627,22 @@ class CalibrationWindow(QWidget):
         if self.isVisible() and self.tabs.currentIndex() == 2:
             self._preview_loudness(queue=True)
 
-    def _on_trim_changed(self, *_args) -> None:
-        """Trimming on/off or a new padding: the preview is out of date."""
-        self.pad.setEnabled(self.trim.isChecked())
+    def _on_adjustments_changed(self, *_args) -> None:
+        """An adjustment ticked or unticked, or a new padding: the preview is out of date."""
+        self.method.setEnabled(self.equalise.isChecked())
+        self.pad.setEnabled(self.trim_before.isChecked() or self.trim_after.isChecked())
         self._on_method_changed(0)
 
     def _preview_loudness(self, queue: bool = False) -> None:
         folder = self.folder.text()
         out = _calibrated_dir(folder)
-        method = self.method.currentData()
-        trim, pad_s = self.trim.isChecked(), self.pad.value() / 1000.0
+        method, pad_s = self.method.currentData(), self.pad.value() / 1000.0
+        before, after, equalise = (self.trim_before.isChecked(), self.trim_after.isChecked(),
+                                   self.equalise.isChecked())
         self._start_task(lambda job: (folder, plan_batch(folder_sources(folder), out, method=method,
-                                                         trim=trim, pad_s=pad_s, progress=job.report)),
+                                                         trim_start=before, trim_end=after,
+                                                         normalize=equalise, pad_s=pad_s,
+                                                         progress=job.report)),
                          self._show_plan, self._loudness_failed, self.loud_status,
                          "Analysing recordings...", queue=queue)
 
@@ -651,16 +664,26 @@ class CalibrationWindow(QWidget):
         gains = [plan.gain_applied_db(c) for c in plan.clips]
         loud = next(m for m in metrics if m.key == "loudness")
         unit = "LU" if loud.unit == "LUFS" else "dB"
-        trimmed = (f"up to {plan.max_trim_ms:.0f} ms of silence trimmed per clip" if plan.trim
+        where = ("per clip" if plan.trim_start and plan.trim_end
+                 else "before the speech" if plan.trim_start else "after the speech")
+        trimmed = (f"up to {plan.max_trim_ms:.0f} ms of silence trimmed {where}" if plan.trim
                    else "nothing trimmed")
+        level = (f"gain {minus(f'{min(gains):+.1f}')} to {minus(f'{max(gains):+.1f}')} dB "
+                 f"· {in_sentence(loud.title)} spread "
+                 f"{fmt_value(loud.spread_before, unit)} → {fmt_value(loud.spread_after, unit)} {unit}"
+                 if plan.normalize else
+                 f"levels left as they are ({in_sentence(loud.title)} spread "
+                 f"{fmt_value(loud.spread_before, unit)} {unit})")
+        if not (plan.trim or plan.normalize):
+            closing = "  (every adjustment is unticked: there is nothing to apply)"
+        elif plan.is_minor() and not plan.problems:
+            closing = "  (already calibrated: nothing here is worth changing)"
+        else:
+            closing = ""
         self.loud_status.setText(
-            f"{len(plan.clips)} clips · {trimmed} "
-            f"· gain {minus(f'{min(gains):+.1f}')} to {minus(f'{max(gains):+.1f}')} dB "
-            f"· {in_sentence(loud.title)} spread "
-            f"{fmt_value(loud.spread_before, unit)} → {fmt_value(loud.spread_after, unit)} {unit}"
+            f"{len(plan.clips)} clips · {trimmed} · {level}"
             + (f" · {len(plan.problems)} can't be calibrated (see Note)" if plan.problems else "")
-            + ("  (already calibrated: nothing here is worth changing)"
-               if plan.is_minor() and not plan.problems else "")
+            + closing
         )
 
     def _fill_loudness_table(self, plan, metrics) -> None:
@@ -695,6 +718,9 @@ class CalibrationWindow(QWidget):
         plan = self._plan
         if plan.problems:
             self.loud_status.setText(f"Nothing written: {plan.problems[0]}")
+            return
+        if not (plan.trim or plan.normalize):
+            self.loud_status.setText("Nothing to apply: tick Equalise, or one of the two trims.")
             return
 
         def work(job):

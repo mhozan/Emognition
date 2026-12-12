@@ -15,6 +15,12 @@ UI shows that for confirmation -- so a set that's already clean (tiny trims, nea
 zero gain; see :meth:`BatchPlan.is_minor`) can be skipped. Only :func:`apply_plan`
 writes anything, and it writes to a *new* folder; originals are never touched.
 
+**Three adjustments, each its own choice:** the silence before the speech, the
+silence after it, and the level. A lab may want the levels equalised but every
+clip's lead-in left as recorded (it can be part of the stimulus's timing), or
+the reverse; whatever is left out is simply not done, and ``calibration.json``
+says which were.
+
 **Audiovisual stimuli.** A stimulus with a picture is calibrated through its
 sound (a separate sound file, or the video's own track), and the video is
 **copied unchanged** -- never re-encoded, never cut. Trimming a sound shortens
@@ -148,7 +154,14 @@ class BatchPlan:
     ceiling_db: float
     pad_s: float
     out_dir: str
-    trim: bool = True
+    trim_start: bool = True      # cut the silence before the speech
+    trim_end: bool = True        # cut the silence after it
+    normalize: bool = True       # bring every clip to the target level
+
+    @property
+    def trim(self) -> bool:
+        """True if either end is trimmed."""
+        return self.trim_start or self.trim_end
 
     def gain_applied_db(self, clip: ClipPlan) -> float:
         """The gain *clip* really gets: the planned gain, or less where the ceiling caps it."""
@@ -279,6 +292,16 @@ def _paired_source(sound: str, video: str, calibrated: CalibratedClip | None) ->
 
 # -- planning -------------------------------------------------------------------------
 
+def _lead_s(onset_s: float, pad_s: float) -> float:
+    """The silence trimming takes from a clip's start: all but *pad_s* of it."""
+    return max(0.0, onset_s - pad_s)
+
+
+def _tail_s(duration_s: float, offset_s: float, pad_s: float) -> float:
+    """...and from its end."""
+    return max(0.0, duration_s - (offset_s + pad_s))
+
+
 def plan_batch(
     paths: Sequence[str | ClipSource],
     out_dir: str,
@@ -288,46 +311,56 @@ def plan_batch(
     threshold_db: float = -40.0,
     pad_s: float = DEFAULT_PAD_S,
     trim: bool = True,
+    trim_start: bool | None = None,
+    trim_end: bool | None = None,
+    normalize: bool = True,
     ceiling_db: float = DEFAULT_CEILING_DB,
     progress: Callable[[int, int], None] | None = None,
 ) -> BatchPlan:
     """Analyse every clip and return what preprocessing *would* do (no writes).
 
     *paths* are sound files, or :class:`ClipSource` for stimuli with a picture
-    (see :func:`folder_sources`). With *trim* False nothing is cut and the
-    loudness is measured on the whole clip. *progress*, if given, is told
-    ``(done, total)`` after each clip.
+    (see :func:`folder_sources`). *trim* is for both ends; *trim_start* and
+    *trim_end* say otherwise for one of them. What isn't trimmed isn't cut, and
+    the loudness is measured on what is kept. With *normalize* False the level
+    is measured (for the charts) and left as it is: no gain, no limiting.
+    *progress*, if given, is told ``(done, total)`` after each clip.
     """
     if target_db is None:
         target_db = DEFAULT_TARGET_DB[method]
+    trim_start = trim if trim_start is None else trim_start
+    trim_end = trim if trim_end is None else trim_end
 
     sources = [s if isinstance(s, ClipSource) else ClipSource(s) for s in paths]
     clips: list[ClipPlan] = []
     for source in sources:
         clips.append(_plan_clip(source, method=method, target_db=target_db, threshold_db=threshold_db,
-                                pad_s=pad_s, trim=trim, ceiling_db=ceiling_db))
+                                pad_s=pad_s, trim_start=trim_start, trim_end=trim_end,
+                                normalize=normalize, ceiling_db=ceiling_db))
         if progress is not None:
             progress(len(clips), len(sources))
 
     return BatchPlan(
-        clips=clips, method=method, target_db=target_db,
-        ceiling_db=ceiling_db, pad_s=pad_s, out_dir=out_dir, trim=trim,
+        clips=clips, method=method, target_db=target_db, ceiling_db=ceiling_db, pad_s=pad_s,
+        out_dir=out_dir, trim_start=trim_start, trim_end=trim_end, normalize=normalize,
     )
 
 
 def _plan_clip(source: ClipSource, *, method: NormalizationMethod, target_db: float, threshold_db: float,
-               pad_s: float, trim: bool, ceiling_db: float) -> ClipPlan:
+               pad_s: float, trim_start: bool, trim_end: bool, normalize: bool, ceiling_db: float) -> ClipPlan:
     """What calibration would do to one stimulus's sound."""
     data, rate = read_audio(source.sound)
     n = data.shape[0]
     orig_duration = n / rate
     onset_s, offset_s = detect_endpoints(data, rate, threshold_db=threshold_db)
-    start, end = trim_bounds(n, rate, onset_s, offset_s, pad_s) if trim else (0, n)
+    start, end = trim_bounds(n, rate, onset_s, offset_s, pad_s, start=trim_start, end=trim_end)
     kept = data[start:end]
 
     measured_db = measure(kept, rate, method)
-    gain_db = target_db - measured_db
-    _, will_limit = apply_gain(kept, gain_db, ceiling_db)
+    gain_db, will_limit = 0.0, False
+    if normalize:
+        gain_db = target_db - measured_db
+        _, will_limit = apply_gain(kept, gain_db, ceiling_db)
     peak = float(np.max(np.abs(kept))) if kept.size else 0.0
 
     video_duration = 0.0
@@ -344,8 +377,8 @@ def _plan_clip(source: ClipSource, *, method: NormalizationMethod, target_db: fl
         offset_s=offset_s,
         pad_s=pad_s,
         new_duration=kept.shape[0] / rate,
-        lead_trim_s=max(0.0, onset_s - pad_s) if trim else 0.0,
-        tail_trim_s=max(0.0, orig_duration - (offset_s + pad_s)) if trim else 0.0,
+        lead_trim_s=_lead_s(onset_s, pad_s) if trim_start else 0.0,
+        tail_trim_s=_tail_s(orig_duration, offset_s, pad_s) if trim_end else 0.0,
         measured_db=measured_db,
         gain_db=gain_db,
         will_limit=will_limit,
@@ -396,11 +429,13 @@ def _subtype(clip: ClipPlan) -> str:
     return sf.info(clip.path).subtype if is_audio_name(clip.path) else EXTRACTED_SUBTYPE
 
 
-def _bytes_needed(plan: BatchPlan, trim: bool) -> int:
+def _bytes_needed(plan: BatchPlan, trim_start: bool, trim_end: bool) -> int:
     """About how much disk space Apply will use (sound files, plus videos not yet copied)."""
     total = 0
     for clip in plan.clips:
-        seconds = clip.new_duration if trim == plan.trim else clip.orig_duration
+        seconds = (clip.orig_duration
+                   - (_lead_s(clip.onset_s, clip.pad_s) if trim_start else 0.0)
+                   - (_tail_s(clip.orig_duration, clip.offset_s, clip.pad_s) if trim_end else 0.0))
         total += int(seconds * clip.rate * clip.channels * _BYTES_PER_SAMPLE.get(_subtype(clip), 4)) + 44
         if clip.video:
             target = os.path.join(plan.out_dir, os.path.basename(clip.video))
@@ -409,12 +444,12 @@ def _bytes_needed(plan: BatchPlan, trim: bool) -> int:
     return total
 
 
-def _check_space(plan: BatchPlan, trim: bool) -> None:
+def _check_space(plan: BatchPlan, trim_start: bool, trim_end: bool) -> None:
     """Refuse to start when the output's disk can't hold the result (with 5 % to spare)."""
     probe_dir = os.path.abspath(plan.out_dir)
     while not os.path.isdir(probe_dir) and os.path.dirname(probe_dir) != probe_dir:
         probe_dir = os.path.dirname(probe_dir)
-    needed = _bytes_needed(plan, trim)
+    needed = _bytes_needed(plan, trim_start, trim_end)
     free = shutil.disk_usage(probe_dir).free
     if needed * 1.05 > free:
         raise ValueError(f"Not enough free disk space for {plan.out_dir}: needs about "
@@ -473,8 +508,8 @@ def _gain_really_applied(data: np.ndarray, gain_db: float, ceiling_db: float, li
     return ceiling_db - 20.0 * math.log10(max(float(np.max(np.abs(data))), 1e-12))
 
 
-def _clip_record(plan: BatchPlan, clip: ClipPlan, *, trim: bool, normalize: bool, start: int,
-                 written: np.ndarray, gain_db: float, applied_db: float, limited: bool) -> dict:
+def _clip_record(plan: BatchPlan, clip: ClipPlan, *, trim_start: bool, trim_end: bool, normalize: bool,
+                 start: int, written: np.ndarray, gain_db: float, applied_db: float, limited: bool) -> dict:
     """calibration.json's entry for one clip: what was really done to it."""
     entry = {
         "file": clip.written_name,
@@ -482,8 +517,8 @@ def _clip_record(plan: BatchPlan, clip: ClipPlan, *, trim: bool, normalize: bool
         "sound_from": "video" if clip.sound_in_video else "file",
         "original_duration_s": round(clip.orig_duration, 4),
         "duration_s": round(written.shape[0] / clip.rate, 6),
-        "lead_trim_s": round(clip.lead_trim_s, 4) if trim else 0.0,
-        "tail_trim_s": round(clip.tail_trim_s, 4) if trim else 0.0,
+        "lead_trim_s": round(_lead_s(clip.onset_s, clip.pad_s), 4) if trim_start else 0.0,
+        "tail_trim_s": round(_tail_s(clip.orig_duration, clip.offset_s, clip.pad_s), 4) if trim_end else 0.0,
         "gain_db": round(gain_db, 3) if normalize else 0.0,
         "gain_applied_db": round(applied_db, 3) if normalize else 0.0,
         "peak_limited": limited if normalize else False,
@@ -503,7 +538,8 @@ def _clip_record(plan: BatchPlan, clip: ClipPlan, *, trim: bool, normalize: bool
     return entry
 
 
-def _write_sidecar(plan: BatchPlan, entries: list[dict], *, trim: bool, normalize: bool) -> str:
+def _write_sidecar(plan: BatchPlan, entries: list[dict], *, trim_start: bool, trim_end: bool,
+                   normalize: bool) -> str:
     """Record the settings and per-clip changes next to the calibrated clips."""
     from .. import __version__
 
@@ -518,7 +554,9 @@ def _write_sidecar(plan: BatchPlan, entries: list[dict], *, trim: bool, normaliz
         "target_db": plan.target_db,
         "ceiling_db": plan.ceiling_db,
         "pad_s": plan.pad_s,
-        "trimmed": trim,
+        "trimmed": trim_start or trim_end,
+        "trimmed_start": trim_start,           # the silence before the speech
+        "trimmed_end": trim_end,               # ...and after it
         "normalized": normalize,
         "clips": entries,
     }
@@ -533,7 +571,7 @@ def apply_plan(
     plan: BatchPlan,
     *,
     trim: bool | None = None,
-    normalize: bool = True,
+    normalize: bool | None = None,
     progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
 ) -> list[str]:
@@ -547,17 +585,21 @@ def apply_plan(
     is written as ``<video name>.wav``, 16-bit. Videos are copied unchanged.
     A ``calibration.json`` records exactly what was done.
 
-    *trim* defaults to the plan's own. Gain is measured on the signal actually
-    written: the trimmed clip when trimming, the untrimmed one when not --
-    silence lowers an RMS measurement, so reusing the trimmed figure would miss
-    the target. *should_stop*, if given, is asked before each clip; when it
-    says yes, :class:`CalibrationCancelled` is raised and no record is written.
+    What is done is the plan's own choice of adjustments; *trim* (both ends, on
+    or off) and *normalize* overrule it. Gain is measured on the signal
+    actually written: the trimmed clip when trimming, the untrimmed one when
+    not -- silence lowers an RMS measurement, so reusing the trimmed figure
+    would miss the target. *should_stop*, if given, is asked before each clip;
+    when it says yes, :class:`CalibrationCancelled` is raised and no record is
+    written.
     """
-    if trim is None:
-        trim = plan.trim
+    trim_start, trim_end = (plan.trim_start, plan.trim_end) if trim is None else (trim, trim)
+    as_planned = (trim_start, trim_end) == (plan.trim_start, plan.trim_end) and plan.normalize
+    if normalize is None:
+        normalize = plan.normalize
     _check_outputs(plan)
     os.makedirs(plan.out_dir, exist_ok=True)
-    _check_space(plan, trim)
+    _check_space(plan, trim_start, trim_end)
     written: list[str] = []
     entries: list[dict] = []
     for clip in plan.clips:
@@ -566,13 +608,13 @@ def apply_plan(
                 f"Stopped after {len(written)} of {len(plan.clips)} clips; {plan.out_dir} is incomplete.")
         data, rate = read_audio(clip.path)
         subtype = _subtype(clip)               # preserve e.g. PCM_16
-        start, end = trim_bounds(data.shape[0], rate, clip.onset_s, clip.offset_s, clip.pad_s) \
-            if trim else (0, data.shape[0])
+        start, end = trim_bounds(data.shape[0], rate, clip.onset_s, clip.offset_s, clip.pad_s,
+                                 start=trim_start, end=trim_end)
         data = data[start:end]
         gain_db = applied_db = 0.0
         limited = False
         if normalize:
-            gain_db = clip.gain_db if trim == plan.trim else plan.target_db - measure(data, rate, plan.method)
+            gain_db = clip.gain_db if as_planned else plan.target_db - measure(data, rate, plan.method)
             before = data
             data, limited = apply_gain(data, gain_db, plan.ceiling_db)
             applied_db = _gain_really_applied(before, gain_db, plan.ceiling_db, limited)
@@ -581,10 +623,11 @@ def apply_plan(
         if clip.video:
             copy_unchanged(clip.video, os.path.join(plan.out_dir, os.path.basename(clip.video)))
         written.append(out_path)
-        entries.append(_clip_record(plan, clip, trim=trim, normalize=normalize, start=start, written=data,
-                                    gain_db=gain_db, applied_db=applied_db, limited=limited))
+        entries.append(_clip_record(plan, clip, trim_start=trim_start, trim_end=trim_end, normalize=normalize,
+                                    start=start, written=data, gain_db=gain_db, applied_db=applied_db,
+                                    limited=limited))
         if progress is not None:
             progress(len(written), len(plan.clips))
     _copy_notices(plan)
-    _write_sidecar(plan, entries, trim=trim, normalize=normalize)
+    _write_sidecar(plan, entries, trim_start=trim_start, trim_end=trim_end, normalize=normalize)
     return written

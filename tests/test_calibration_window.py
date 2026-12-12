@@ -97,25 +97,56 @@ def test_preview_and_apply_run_in_the_background(app, calib, two_clips, tmp_path
     assert calib.folder.text() == str(tmp_path / "in_calibrated")
 
 
-def test_trimming_can_be_switched_off_and_the_padding_changed(app, calib, two_clips, tmp_path):
+def test_each_adjustment_has_its_tick_and_the_padding_can_be_changed(app, calib, two_clips, tmp_path):
+    import json
+
     import soundfile as sf
 
+    def preview():
+        calib._preview_loudness()
+        assert _wait(app, lambda: calib._busy is None and calib._plan is not None)
+        return calib._plan
+
     calib.folder.setText(str(two_clips))
-    calib.trim.setChecked(False)
+    assert all(box.isChecked() for box in (calib.equalise, calib.trim_before, calib.trim_after))   # all on to begin with
+    calib.trim_before.setChecked(False)
+    calib.trim_after.setChecked(False)
     assert not calib.pad.isEnabled() and calib._plan_for is None          # the preview is out of date
-    calib._preview_loudness()
-    assert _wait(app, lambda: calib._busy is None and calib._plan is not None)
-    assert not calib._plan.trim and "nothing trimmed" in calib.loud_status.text()
+    plan = preview()
+    assert not plan.trim and plan.normalize and "nothing trimmed" in calib.loud_status.text()
     calib._apply_loudness()
     assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files"))
-    for clip in calib._plan.clips:                                         # full length kept
+    for clip in plan.clips:                                                # full length kept
         assert sf.info(str(tmp_path / "in_calibrated" / clip.filename)).duration == pytest.approx(clip.orig_duration)
 
-    calib.trim.setChecked(True)
+    # The level and the silence after the speech only: every clip keeps its start as recorded.
+    calib.trim_after.setChecked(True)
     calib.pad.setValue(300)
-    calib._preview_loudness()
-    assert _wait(app, lambda: calib._busy is None and calib._plan is not None and calib._plan.trim)
-    assert calib._plan.pad_s == pytest.approx(0.3)
+    assert calib.pad.isEnabled()
+    plan = preview()
+    assert (plan.trim_start, plan.trim_end, plan.normalize) == (False, True, True)
+    assert plan.pad_s == pytest.approx(0.3) and "after the speech" in calib.loud_status.text()
+    assert all(clip.lead_trim_s == 0.0 for clip in plan.clips)
+    calib._apply_loudness()
+    assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files"))
+    record = json.load(open(tmp_path / "in_calibrated" / "calibration.json", encoding="utf-8"))
+    assert (record["trimmed_start"], record["trimmed_end"], record["normalized"]) == (False, True, True)
+
+    # Only the trimming: the levels are left exactly as they are.
+    calib.trim_before.setChecked(True)
+    calib.equalise.setChecked(False)
+    assert not calib.method.isEnabled()
+    plan = preview()
+    assert not plan.normalize and all(clip.gain_db == 0.0 for clip in plan.clips)
+    assert "levels left as they are" in calib.loud_status.text()
+
+    # Nothing ticked: there is nothing to apply, and Apply says so.
+    calib.trim_before.setChecked(False)
+    calib.trim_after.setChecked(False)
+    plan = preview()
+    assert "nothing to apply" in calib.loud_status.text()
+    calib._apply_loudness()
+    assert calib.loud_status.text().startswith("Nothing to apply") and calib._busy is None
 
 
 def test_a_video_is_calibrated_through_its_sound_and_copied(app, calib, tmp_path):

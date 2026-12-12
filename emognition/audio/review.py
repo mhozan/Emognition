@@ -145,18 +145,20 @@ def before_after(plan: BatchPlan, written: Sequence[Written] | None = None) -> l
             tuple(c.onset_s * 1000.0 for c in clips),
             after(((c.onset_s - c.lead_trim_s) * 1000.0 for c in clips),
                   lambda w: w.onset_s * 1000.0),
-            reference=pad_ms if plan.trim else None, reference_label=f"pad {pad_ms:.0f} ms"),
+            reference=pad_ms if plan.trim_start else None, reference_label=f"pad {pad_ms:.0f} ms"),
         Metric(
             "tail", "Silence after speech", "ms", names,
             tuple((c.orig_duration - c.offset_s) * 1000.0 for c in clips),
             after(((c.orig_duration - c.offset_s - c.tail_trim_s) * 1000.0 for c in clips),
                   lambda w: (w.duration - w.offset_s) * 1000.0),
-            reference=pad_ms if plan.trim else None, reference_label=f"pad {pad_ms:.0f} ms"),
+            reference=pad_ms if plan.trim_end else None, reference_label=f"pad {pad_ms:.0f} ms"),
         Metric(
             "loudness", TITLES[plan.method], unit, names,
             tuple(c.measured_db for c in clips),
             after((c.measured_db + g for c, g in zip(clips, gains)), lambda w: w.loudness_db),
-            reference=plan.target_db, reference_label=f"target {plan.target_db:g}",
+            # (No target line when the levels are left as they are.)
+            reference=plan.target_db if plan.normalize else None,
+            reference_label=f"target {plan.target_db:g}",
             limited=tuple(c.will_limit for c in clips)),
     ]
     if plan.method is not NormalizationMethod.PEAK:   # for peak, loudness *is* the peak
@@ -164,6 +166,7 @@ def before_after(plan: BatchPlan, written: Sequence[Written] | None = None) -> l
             "peak", "Peak level", "dBFS", names,
             tuple(c.peak_db for c in clips),
             after((c.peak_db + g for c, g in zip(clips, gains)), lambda w: w.peak_db),
-            reference=plan.ceiling_db, reference_label=f"ceiling {plan.ceiling_db:g}",
+            reference=plan.ceiling_db if plan.normalize else None,
+            reference_label=f"ceiling {plan.ceiling_db:g}",
             limited=tuple(c.will_limit for c in clips)))
     return metrics

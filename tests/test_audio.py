@@ -203,6 +203,84 @@ def test_untrimmed_normalisation_hits_the_target_and_sidecar_records_it(tmp_path
     assert record["clips"][0]["file"] == "s_hap_f.wav" and record["clips"][0]["lead_trim_s"] == 0.0
 
 
+# --- each adjustment is its own choice ------------------------------------------------------
+
+def _plan_and_write(tmp_path, **choices):
+    """Calibrate one tone with silence around it; (plan, the clip's plan, the written samples, the record)."""
+    import json
+
+    import soundfile as sf
+
+    from emognition.audio import apply_plan, plan_batch
+    from emognition.audio.preprocess import SIDECAR_NAME
+
+    (tmp_path / "in").mkdir(exist_ok=True)
+    src = _tone_file(tmp_path / "in" / "s_hap_f.wav")
+    plan = plan_batch([src], str(tmp_path / "out"), method=NormalizationMethod.RMS, target_db=-26.0, **choices)
+    (out,) = apply_plan(plan)
+    data, _rate = sf.read(out)
+    record = json.load(open(tmp_path / "out" / SIDECAR_NAME, encoding="utf-8"))
+    return plan, plan.clips[0], data, record
+
+
+def test_only_the_level_can_be_calibrated_leaving_the_silence_before_the_speech(tmp_path):
+    """The case that asked for it: equalise the RMS, keep every clip's lead-in as recorded."""
+    import soundfile as sf
+
+    plan, clip, data, record = _plan_and_write(tmp_path, trim_start=False)
+    original, rate = sf.read(clip.path)
+    assert plan.trim_start is False and plan.trim_end and plan.trim and plan.normalize
+    assert clip.lead_trim_s == 0.0 and clip.tail_trim_s > 0.1
+    # The start is the recording's own: the same number of silent samples before the speech.
+    onset = int(round(clip.onset_s * rate))
+    assert np.abs(data[:onset - 80]).max() < 1e-3 and np.abs(data[onset:onset + 400]).max() > 0.01
+    assert len(data) == pytest.approx(len(original) - clip.tail_trim_s * rate, abs=2)
+    assert abs(measure(data, rate, NormalizationMethod.RMS) - (-26.0)) < 0.1      # ...and the level is the target's
+    assert (record["trimmed"], record["trimmed_start"], record["trimmed_end"], record["normalized"]) == (
+        True, False, True, True)
+    assert record["clips"][0]["lead_trim_s"] == 0.0 and record["clips"][0]["tail_trim_s"] > 0.1
+
+
+def test_only_the_end_can_be_left_as_recorded(tmp_path):
+    plan, clip, data, record = _plan_and_write(tmp_path, trim_end=False)
+    assert plan.trim_start and plan.trim_end is False
+    assert clip.lead_trim_s > 0.1 and clip.tail_trim_s == 0.0
+    assert len(data) == pytest.approx((clip.orig_duration - clip.lead_trim_s) * clip.rate, abs=2)
+    assert (record["trimmed_start"], record["trimmed_end"]) == (True, False)
+
+
+def test_the_silence_can_be_trimmed_and_the_level_left_as_it_is(tmp_path):
+    import soundfile as sf
+
+    plan, clip, data, record = _plan_and_write(tmp_path, normalize=False)
+    original, rate = sf.read(clip.path)
+    assert plan.normalize is False and (clip.gain_db, clip.will_limit) == (0.0, False)
+    assert plan.gain_applied_db(clip) == 0.0
+    start = int(round(clip.lead_trim_s * rate))
+    assert np.allclose(data, original[start:start + len(data)], atol=1e-4)        # cut, and not a sample changed
+    assert record["normalized"] is False and record["trimmed"] is True
+    assert (record["clips"][0]["gain_db"], record["clips"][0]["peak_limited"]) == (0.0, False)
+    # The charts show the level where it was, with no target to reach.
+    from emognition.audio.review import before_after
+
+    loudness = next(m for m in before_after(plan) if m.key == "loudness")
+    assert loudness.after == loudness.before and loudness.reference is None
+
+
+def test_trimming_either_end_is_what_trim_always_meant(tmp_path):
+    from emognition.audio import plan_batch
+
+    (tmp_path / "in").mkdir()
+    src = _tone_file(tmp_path / "in" / "s_hap_f.wav")
+    both = plan_batch([src], str(tmp_path / "out"))
+    assert (both.trim_start, both.trim_end, both.normalize) == (True, True, True)
+    neither = plan_batch([src], str(tmp_path / "out"), trim=False)
+    assert (neither.trim_start, neither.trim_end, neither.trim) == (False, False, False)
+    assert neither.clips[0].new_duration == neither.clips[0].orig_duration
+    one = plan_batch([src], str(tmp_path / "out"), trim=False, trim_end=True)       # the one overrules
+    assert (one.trim_start, one.trim_end) == (False, True)
+
+
 # --- the end of speech, for the speech-offset RT (Phase 5) ------------------------------
 
 def test_speech_span_finds_the_speech_inside_the_silence(tmp_path):

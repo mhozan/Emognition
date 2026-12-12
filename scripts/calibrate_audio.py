@@ -43,7 +43,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pad-ms", type=float, default=DEFAULT_PAD_S * 1000.0,
                         help=f"padding kept around speech when trimming "
                              f"(default {DEFAULT_PAD_S * 1000:g} ms, same as the Calibration window)")
-    parser.add_argument("--no-trim", action="store_true", help="don't trim silence")
+    parser.add_argument("--no-trim", action="store_true", help="don't trim silence (neither end)")
+    parser.add_argument("--no-trim-start", action="store_true",
+                        help="keep each clip's start as recorded (trim only the silence after the speech)")
+    parser.add_argument("--no-trim-end", action="store_true",
+                        help="keep each clip's end as recorded (trim only the silence before the speech)")
     parser.add_argument("--no-normalize", action="store_true", help="don't change loudness")
     parser.add_argument("--yes", action="store_true", help="apply without confirmation")
     args = parser.parse_args(argv)
@@ -60,7 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     method = NormalizationMethod(args.method)
 
     plan = plan_batch(paths, out_dir, method=method, target_db=args.target,
-                      pad_s=args.pad_ms / 1000.0, trim=not args.no_trim)
+                      pad_s=args.pad_ms / 1000.0,
+                      trim_start=not (args.no_trim or args.no_trim_start),
+                      trim_end=not (args.no_trim or args.no_trim_end),
+                      normalize=not args.no_normalize)
     for problem in plan.problems:
         print(f"Can't calibrate: {problem}", file=sys.stderr)
 
@@ -87,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     try:
-        written = apply_plan(plan, normalize=not args.no_normalize)
+        written = apply_plan(plan)
     except ValueError as exc:     # output folder == input folder, name collisions, a pair out of sync
         print(str(exc), file=sys.stderr)
         return 2
