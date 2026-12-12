@@ -20,7 +20,7 @@
     {
       "Name": "Emognition",
       "Version": "3.0.0-alpha.2",
-      "Description": "Ten RAVDESS recordings, renamed: videos re-encoded (H.264, every frame and frame time kept, own sound copied), .wav files copied unchanged. See README.md."
+      "Description": "Sixteen RAVDESS recordings, renamed: videos re-encoded (H.264, every frame and frame time kept, own sound copied), .wav files copied unchanged. See README.md."
     }
   ]
 }

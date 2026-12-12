@@ -6,8 +6,8 @@ which are not changed by Emognition's licence.
 
 ## RAVDESS sample clips (`assets/audiovisual/`)
 
-Ten audiovisual recordings (two actors, five emotions; a video and its sound
-file each) from **The Ryerson Audio-Visual Database of Emotional Speech and
+Sixteen audiovisual recordings (two actors, eight emotions; a video and its
+sound file each) from **The Ryerson Audio-Visual Database of Emotional Speech and
 Song (RAVDESS)** by Steven R. Livingstone and Frank A. Russo.
 
 - **Source:** https://zenodo.org/records/1188976 (DOI
@@ -20,7 +20,7 @@ Song (RAVDESS)** by Steven R. Livingstone and Frank A. Russo.
 - **Changes:** the videos were re-encoded smaller (H.264, every frame and frame
   time kept, their sound tracks copied unchanged); the `.wav` files are
   byte-for-byte copies; all files were renamed to Emognition's names.
-  `assets/audiovisual/README.md` gives the details, and `stimuli.tsv` each
+  `assets/audiovisual/README.md` gives the details, and `files.tsv` each
   file's original name.
 - **Also in the documentation:** `docs/screenshots/experiment_av.png` and
   `docs/screenshots/calibration_clips.png` show frames of these clips, under
