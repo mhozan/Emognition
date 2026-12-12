@@ -30,8 +30,11 @@ release notes there repeat the version's section below.
   as an option; an interrupted session from before resumes in its column.
 - The reports record the layout and how many mouse answers began at the
   circle's centre, and the per-trial CSV whether each answer was a click or a
-  key (`answered_with`). Where a desktop won't let a program move the pointer,
-  a round button at the circle's centre, clicked before each clip, takes over.
+  key (`answered_with`). On a Wayland desktop, where a program can only ask
+  for the pointer to be moved, the request is put in the form the desktop
+  honours (a display scaled to 125 % wants half the coordinates) and checked
+  against the desktop's reply. Where a desktop moves no pointers at all, a round
+  button at the circle's centre, clicked before each clip, takes over.
 - A round button's face is in its middle, with or without a caption: the word
   follows the bottom of the rim.
 - **Key numbers are optional.** *Setup → Key numbers* (`--no-key-numbers`)
@@ -110,6 +113,10 @@ release notes there repeat the version's section below.
 - `--stimulus-dir` (`--audio-dir` still works).
 
 ### Fixes
+- The **Import a database** dialog and the setup window grow to hold their
+  text: what the dialog says about a download (the plan, the licence, the
+  citation) used to squeeze its fields and buttons onto each other, and a long
+  message under the Stimulus folder was cut off.
 - The HTML report's details card kept one column outside its border when the
   stimulus folder's path was long; long values now wrap, and the five summary
   tiles share one row.

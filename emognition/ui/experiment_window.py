@@ -142,6 +142,7 @@ from .geometry import (  # noqa: E402
     ring_stage,
     rounded_rect_vertices,
 )
+from .pointer import PointerHome  # noqa: E402
 
 # Sentinel returned by the response loop when the participant asks to replay.
 _REPLAY = "__replay__"
@@ -175,14 +176,11 @@ _PROMPT_WRAP = 0.7
 # inner edges are 0.15 from it): clicking it leaves the pointer where every
 # answer should start from.
 _HOME_BUTTON_RADIUS = 0.085
-# The pointer "started at the centre" if its first movement after being sent
-# there is seen within this distance of it (a hand already moving covers a few
+# The pointer "started at the centre" if it is first reported within this
+# distance of it after being sent there (a hand already moving covers a few
 # hundredths of the screen's height in a frame; a pointer that was never moved
-# shows up where it was: on a face, 0.36 away).
+# shows up where it was: on a face, 0.36 away). See ui/pointer.py.
 _HOME_TOLERANCE = 0.08
-# ...and it "has moved" once it is this far from where it was noted to be: more
-# than the pixel or two by which a system may report a move it has just made.
-_POINTER_MOVED = 0.004
 # This many mouse answers in a row that didn't start at the centre: the system
 # isn't moving the pointer, so the centre button takes over.
 _OFF_CENTRE_LIMIT = 2
@@ -577,9 +575,10 @@ class TestExperiment:
         # How far the stage has moved: the replay button and the LED move with it.
         shift = self._prompt_pos[0] - _PROMPT_POS[0]
         # Ring: the pointer's home is the circle's centre. Each time an answer
-        # opens the pointer is sent there; its first movement tells whether it
-        # really started there (see _await_response).
+        # opens the pointer is sent there, and what the window system then
+        # reports tells whether it really started there (ui/pointer.py).
         self._home = ring_centre(half_width)
+        self._pointer_home = PointerHome(win, self.mouse, self._home, _HOME_TOLERANCE) if ring else None
         self._mouse_answers = 0         # answers given by clicking a face
         self._from_centre = 0           # ...that started with the pointer at the centre
         self._off_centre_run = 0        # ...in a row that didn't
@@ -890,9 +889,13 @@ class TestExperiment:
             # pointer at the circle's centre (the equal-distance claim rests on
             # it), and whether that took the centre button because the system
             # wouldn't move the pointer.
+            # (window_system and request_divisor say how the pointer was moved: on
+            # a Wayland desktop the request is divided by the X server's scale.)
             summary["pointer"] = {"mouse_answers": self._mouse_answers,
                                   "from_centre": self._from_centre,
-                                  "by_click": self._home_by_click}
+                                  "by_click": self._home_by_click,
+                                  "window_system": self._pointer_home.kind,
+                                  "request_divisor": self._pointer_home.divisor}
         return summary
 
     def close(self) -> None:
@@ -1386,25 +1389,6 @@ class TestExperiment:
         except Exception:  # noqa: BLE001 -- cosmetic
             pass
 
-    def _send_pointer_home(self) -> "tuple[float, float]":
-        """Ring: put the pointer at the circle's centre and show it; return where the window now takes it to be.
-
-        It is moved while still hidden: an X server running under Wayland only
-        honours a move of a hidden pointer. PsychoPy notes the new position as
-        the pointer's own without asking the system, so the value returned says
-        nothing yet about where the pointer really is: its first movement does
-        (see :meth:`_await_response`). Once the centre button has taken over
-        (the system doesn't move the pointer), nothing is sent: the note would
-        only be wrong.
-        """
-        if not self._home_by_click:
-            try:
-                self.mouse.setPos(self._home)
-            except Exception:  # noqa: BLE001 -- its first movement will tell
-                pass
-        self._show_pointer(True)
-        return self._pointer()
-
     def _pointer(self) -> "tuple[float, float]":
         x, y = self.mouse.getPos()
         return float(x), float(y)
@@ -1608,15 +1592,17 @@ class TestExperiment:
         answers = {chord: emotion for emotion, chord in self.keys.answers.items() if emotion not in exclude}
         replay = self.keys.replay if can_replay else ()
         # Ring: the answer opens with the pointer at the centre, every face the
-        # same distance away. Whether it really started there shows at its first
-        # movement: near the centre, or -- a pointer the system didn't move --
-        # wherever it had been left.
-        noted = self._send_pointer_home() if self._ring else None
+        # same distance away. Whether it really started there is for the
+        # window system's reports to say (ui/pointer.py): at the centre, or --
+        # a pointer the system didn't move -- wherever it had been left.
         from_centre: bool | None = None
-        if noted is not None and self._home_by_click:
-            # Nothing was sent (the centre button is in charge), so the note is
-            # simply where the pointer is: at the centre, if the button was clicked.
-            from_centre, noted = self._near_home(noted), None
+        if self._ring and self._home_by_click:
+            # Nothing is sent (the centre button is in charge): the pointer is
+            # simply where it is -- at the centre, if the button was clicked.
+            self._show_pointer(True)
+            from_centre = self._near_home(self._pointer())
+        elif self._ring:
+            self._pointer_home.send()
         mouse_was_down = self.mouse.getPressed()[0] == 1  # ignore a held-over click
         while True:
             if self._close_requested:
@@ -1629,10 +1615,8 @@ class TestExperiment:
                     return _REPLAY
                 if chord in answers:          # (the right key with other modifiers held is no answer)
                     return _Press(answers[chord], t, "key")
-            if noted is not None:                 # (the key poll above read the pointer's events)
-                here = self._pointer()
-                if math.hypot(here[0] - noted[0], here[1] - noted[1]) > _POINTER_MOVED:
-                    from_centre, noted = self._near_home(here), None     # its first movement: where from?
+            if self._ring and from_centre is None:      # (the key poll above read the pointer's reports)
+                from_centre = self._pointer_home.started_at_home()
 
             mouse_down = self.mouse.getPressed()[0] == 1
             if mouse_down and not mouse_was_down:
@@ -1641,7 +1625,7 @@ class TestExperiment:
                 for button in self.buttons:
                     if button.emotion not in exclude and button.clicked_by(self.mouse):
                         if self._ring:
-                            # (No movement seen at all: it was sitting on this face.)
+                            # (Never reported anywhere: it was sitting on this face.)
                             self._count_mouse_answer(bool(from_centre))
                         return _Press(button.emotion, self.clock.getTime(), "mouse")
             mouse_was_down = mouse_down

@@ -332,10 +332,14 @@ trip to the face, and in a line the middle faces are closer than the end ones.
 **In a column** is the original's arrangement (square faces, the pointer left
 where it is), for sessions that must look as earlier ones did or are answered
 with the number keys. The reports record the layout and, for the circle, how
-many mouse answers really began at its centre. A few desktops (some Wayland
-sessions) don't let a program move the pointer: Emognition notices after two
-answers and shows a round button at the circle's centre to click before each
-clip instead, which leaves the pointer in the same place.
+many mouse answers really began at its centre (**Pointer start**). On Windows,
+macOS and X11 the program moves the pointer itself. On a Wayland desktop it can
+only ask the desktop to, and a scaled display (125 %, 200 %…) wants the place
+stated in another scale: Emognition finds the form the desktop honours from the
+desktop's own reply, the first time an answer opens (tested with GNOME). Where
+a desktop moves no pointers at all, Emognition notices after two answers and
+shows a round button at the circle's centre to click before each clip instead,
+which leaves the pointer in the same place; the Pointer start row then says so.
 
 **Key numbers**, beside Faces, shows each face's answer key on it: a number
 beside a square face, a small badge on the rim of a round one. Untick it for
