@@ -3,8 +3,9 @@
 **Speech Emotion Recognition** — a behavioral experiment platform in which a participant
 hears a short speech clip — or, with audiovisual stimuli, also sees the talker's
 face — and identifies the conveyed emotion (happy, scared, neutral, sad, or
-angry). Responses and millisecond-accurate reaction times are recorded and
-exported as Excel, PDF, HTML, and CSV reports.
+angry; and, for stimulus sets that have them, calm, disgusted or surprised).
+Responses and millisecond-accurate reaction times are recorded and exported as
+Excel, PDF, HTML, and CSV reports.
 
 A Python / PsychoPy rewrite of the original MATLAB *Emognition 2* (Auditory
 Prostheses & Perception Lab, Boys Town National Research Hospital, 2014–2020),
@@ -22,21 +23,23 @@ and homage.
 | Experimenter setup | Experiment screen | Live monitor |
 |:---:|:---:|:---:|
 | ![Experimenter setup panel](docs/screenshots/setup.png) | ![Experiment response screen](docs/screenshots/experiment.png) | ![Live monitor during a session](docs/screenshots/monitor.png) |
-| Configure participant, stimulus folder, mode, and emotions before each session. | Participant hears a clip, then clicks the perceived emotion. Buttons activate after the clip ends. | Accuracy and reaction time update trial-by-trial on the experimenter's screen. |
+| Configure participant, stimulus folder, mode, and emotions before each session. | Participant hears a clip, then clicks the perceived emotion. The faces are on a circle, every one equally far from where the pointer starts; they activate after the clip ends. | Accuracy and reaction time update trial-by-trial on the experimenter's screen. |
 
 | Audiovisual trial |
 |:---:|
-| ![An audiovisual trial: a talker's face beside the five emotion buttons](docs/screenshots/experiment_av.png) |
-| With audiovisual stimuli the talker's face and voice play together, in step. (A bundled [RAVDESS](https://zenodo.org/records/1188976) sample, CC BY-NC-SA 4.0.) |
+| ![An audiovisual trial: a talker's face beside the circle of emotion buttons](docs/screenshots/experiment_av.png) |
+| With audiovisual stimuli the talker's face and voice play together, in step; here all eight emotions are on offer. (A bundled [RAVDESS](https://zenodo.org/records/1188976) sample, CC BY-NC-SA 4.0.) |
 
 <details>
-<summary><strong>Calibration window (4 tabs)</strong></summary>
+<summary><strong>Calibration window (5 tabs)</strong></summary>
 
 | Stimuli / naming | Clip check |
 |:---:|:---:|
 | ![Stimuli tab](docs/screenshots/calibration_stimuli.png) | ![Clip check tab](docs/screenshots/calibration_clips.png) |
 | **Loudness & trim** | **SPL tone** |
 | ![Loudness tab](docs/screenshots/calibration_loudness.png) | ![SPL tone tab](docs/screenshots/calibration_tone.png) |
+| **Emotions** | |
+| ![Emotions tab](docs/screenshots/calibration_emotions.png) | |
 
 </details>
 
@@ -47,11 +50,13 @@ and homage.
 | Feature | Details |
 |---|---|
 | **Millisecond-accurate RTs** | PTB-scheduled audio onset; RT measured from both offset (default, matching legacy) and onset |
-| **Audiovisual stimuli** | A talking face with its voice, in sync: the sound is scheduled for the screen refresh that shows the first frame, and each refresh shows the frame due at its middle. Present sound and picture, sound only, or picture only. Ten bundled [RAVDESS](https://zenodo.org/records/1188976) samples |
+| **Audiovisual stimuli** | A talking face with its voice, in sync: the sound is scheduled for the screen refresh that shows the first frame, and each refresh shows the frame due at its middle. Present sound and picture, sound only, or picture only. Sixteen bundled [RAVDESS](https://zenodo.org/records/1188976) samples |
+| **Eight emotions** | The original five (happy, scared, neutral, sad, angry; codes 1–5, unchanged) plus calm, disgusted and surprised (6–8), the set RAVDESS has. A session tests the ones you tick; the three new ones are ticked for you when the stimulus folder has such clips. Call any of them by your own word (*fearful* for scared) in **Calibration → Emotions** |
+| **Equal mouse travel** | The answer faces stand on a circle, as round buttons, and the pointer is put at its centre when the answer opens: no face is quicker to reach than another (in a line, the middle ones are). The original's column remains an option. Each trial records whether it was answered with the mouse or a key |
 | **Test mode** | Blind test — no feedback — full confusion-matrix report |
 | **Familiarization** | The participant just listens and watches: each clip's correct face is revealed after it (the original's passive training) |
 | **Practice** | The participant responds, then gets correct (green) / wrong (orange) feedback before advancing; optionally *retry until correct*, as in the original (its active training) |
-| **Emoticon buttons** | Crisp at any screen size (drawn at 512 px from the original artwork); captions in English, Spanish or Traditional Chinese, or none, set in Noto Sans |
+| **Emoticon buttons** | Crisp at any screen size (drawn at 512 px from the original artwork, and three new faces in the same hand), as round buttons or the original's square tiles; captions in English (your own names for the emotions, if you gave any), Spanish or Traditional Chinese, or none, set in Noto Sans |
 | **Begin screen** | The participant starts the session with a big **Begin** button (or Space/Enter); the report's start time and duration count from that press |
 | **Background pictures** | Calm, text-free backgrounds to keep participants engaged: a soothing gradient by default, 30 bundled scenes, your own pictures via **Add picture…**, or a slideshow that changes every N trials |
 | **Balanced order** | A shuffle with at most N of one emotion in a row, reproducible from the recorded seed |
@@ -297,8 +302,8 @@ python -m emognition
 
 ### 1. Setup window
 
-The settings are grouped in boxes: **Participant**, **Session** and **Order and
-replays** on the left; **Participant screen**, **Engagement and pacing** and
+The settings are grouped in boxes: **Participant**, **Session**, **Order and
+replays** and **Engagement and pacing** on the left; **Participant screen** and
 **Stimuli and files** on the right. Hover over any setting for what it does, what
 it does to the data, and its default. Settings that don't apply to the current
 choices are hidden: Retry until correct outside Practice, the slideshow options
@@ -306,15 +311,38 @@ until Slideshow is ticked, the replay limit until replays are allowed.
 
 Your settings are remembered: they're saved when a session starts, when
 Calibration opens and when the window closes. **Reset to defaults** (top right)
-puts every session option back — Test with all five emotions, shuffled, no
-replays, full screen, no captions, the calm gradient, no pacing, sound and
-picture — and keeps the stimulus and save folders, the experimenter and the
-Volume (your SPL calibration depends on it).
+puts every session option back — Test with the folder's emotions, shuffled, no
+replays, full screen, faces in a circle, no captions, the calm gradient, no
+pacing, sound and picture — and keeps the stimulus and save folders, the
+experimenter, the Volume (your SPL calibration depends on it) and your names
+for the emotions.
+
+**Emotions** are the ones tested: only their clips are played and only their
+faces shown, numbered 1..N. The original five are yours to tick; **Calm**,
+**Disgusted** and **Surprised** are ticked for you when you choose a folder that
+has such clips (and unticked when it hasn't). The line under the Stimulus folder
+says how many clips the unticked emotions leave out.
+
+**Faces** sets where the answer faces go. **In a circle** (the default): round
+buttons on a circle at the right of the screen. The pointer is hidden while a
+clip plays and put at the circle's centre when the answer opens, so every face
+is the same distance away — a reaction time taken with the mouse includes the
+trip to the face, and in a line the middle faces are closer than the end ones.
+**In a column** is the original's arrangement (square faces, the pointer left
+where it is), for sessions that must look as earlier ones did or are answered
+with the number keys. The reports record the layout and, for the circle, how
+many mouse answers really began at its centre. A few desktops (some Wayland
+sessions) don't let a program move the pointer: Emognition notices after two
+answers and shows a round button at the circle's centre to click before each
+clip instead, which leaves the pointer in the same place.
 
 **Stimulus folder** is the folder of stimuli: sound files, videos, or both. The
 line under it counts them ("72 stimuli, all with video · RAVDESS (renamed for
-Emognition)"), and Proceed refuses a folder without any. **Samples** picks a
-bundled set: the ten sound clips, or ten audiovisual clips from RAVDESS. For a
+Emognition)"), and Proceed refuses a folder without any. Under it, **Browse…**
+chooses a folder, **Samples** picks a bundled set (the ten sound clips, or
+sixteen audiovisual clips from RAVDESS with all eight emotions), and **Import
+database…** opens Calibration straight on its import dialog and makes the
+imported copy the Stimulus folder (see [Stimulus corpus](#stimulus-corpus)). For a
 folder with videos, **Present** chooses how each stimulus is shown: **Sound and
 picture** (the default), **Sound only**, or **Picture only** (silent; the audio
 device isn't opened). With a picture, stimuli that have no video are left out,
@@ -431,7 +459,9 @@ Open **Calibration...** before the first session with a new set of recordings.
 It works on one stimulus folder (the setup window's Stimulus folder) and never
 changes it, except for the explicit Rename. Each tab explains its methods, with
 the folder's own numbers, in a *How it works* panel, and every control has a
-tooltip.
+tooltip. **Use for sessions**, beside the folder, makes whatever folder the
+window is looking at — an imported database, a calibrated copy, a folder you
+browsed to — the setup window's Stimulus folder.
 
 - **Stimuli / naming**: what each file name says (emotion, speaker sex), a chart
   of clips per emotion and sex (unequal counts let a response bias score above
@@ -462,7 +492,9 @@ tooltip.
   table and as before/after charts with the target, ceiling and padding.
   *Apply* writes a calibrated copy to `<folder>_calibrated/`, with a
   `calibration.json` record for your methods section, and measures the written
-  files again. Point the setup window's Stimulus folder at it to use it.
+  files again. **Use for sessions** then makes the calibrated folder the setup
+  window's Stimulus folder in one click (*Check the calibrated folder* only
+  looks at it).
   **Trim silence** (on, keeping 100 ms) can be switched off. A video is
   calibrated through its sound — the separate sound file, or its own track
   written out as a `.wav` — and copied unchanged: the record says where in the
@@ -471,6 +503,16 @@ tooltip.
 - **SPL tone**: a 1 kHz tone at the recordings' average RMS, played through the
   same stereo stream and at the same Volume as the session's clips, for setting
   the presentation level with a sound level meter.
+- **Emotions**: the eight emotions with their faces, report codes (1–8) and the
+  words file names use for them, and a field to call each by your own word —
+  *fearful* for scared, *mad* for angry. Your word is then what people read:
+  under the face (Caption: English), in the Familiarization and Practice
+  prompts, in the monitor and in every report, including the CSV's
+  `true_emotion` and `chosen_emotion`. Codes and file names never change, so
+  data from labs that use different words still pool by `true_code` and
+  `chosen_code`; the session's `.json` lists the answers on offer with the names
+  in force. The help panel also lists the emotions other databases have that
+  Emognition doesn't (contempt, boredom, frustration…).
 
 **End of speech is not end of file.** Each file's RMS is taken in 20 ms frames
 every 10 ms, and frames within 40 dB of the loudest one count as speech; speech
@@ -498,7 +540,7 @@ The app accepts two naming conventions:
 ```
 01_ang_f.wav   02_hap_m.wav   03_neu_f.wav ...
  ^  ^   ^
- ID emo sex   (ang/hap/sad/neu/sca  ×  f/m)
+ ID emo sex   (ang/hap/sad/neu/sca  ×  f/m;  cal/dis/sur for calm, disgusted, surprised)
 ```
 
 **BIDS-style canonical** (produced by the Calibration → Rename step):
@@ -513,8 +555,10 @@ your folder and confirm each file's detected emotion and sex before running.
 
 Optional BIDS-style parts are kept in order after `sex-`: `lang-`,
 `intensity-`, `sentence-`, `take-`, `voice-` (e.g. `voice-song`).
-`emotion-fearful` counts as scared; a name with an emotion Emognition doesn't
-test (calm, disgust, surprised) is listed as such and not presented.
+The emotion is one of `happy`, `scared`, `neutral`, `sad`, `angry`, `calm`,
+`disgusted`, `surprised`; the words databases use are read too (`fearful` or
+`fear` as scared, `disgust`, `surprise`). A name with an emotion Emognition has
+no face for (contempt, boredom…) is listed as such and not presented.
 
 **Videos** are named the same way, with a video extension (`.mp4`, `.m4v`,
 `.mov`, `.mkv`, `.webm`, `.avi`, `.flv`). A video and a sound file of the same
@@ -528,7 +572,8 @@ speaker-01_emotion-angry_sex-m.wav     its sound (optional: else the video's own
 **Published databases.** *Calibration → Stimuli → Import database…* (or
 `scripts/import_database.py`) reads a downloaded **RAVDESS** or **CREMA-D** —
 the folder or the zip files themselves — and copies the recordings you choose
-(spoken or sung, the five emotions, with video) into one folder under
+(spoken or sung, every emotion or only the original five, with video) into one
+folder under
 Emognition's names, e.g. `speaker-01_emotion-angry_sex-m_intensity-normal_sentence-1_take-1.mp4`
 and its `.wav`. The download is never changed. Beside the copies go
 `stimuli.tsv` (every file's original name), a `README.md` and a
@@ -592,11 +637,18 @@ Neutral; Hu and κ don't. They also give the RT median, SD and IQR, and the
 confusion matrix as counts and as % of each row (Excel sheet *Confusion (% of
 row)*, and `_confusion.csv` in long format for R/pandas). The per-trial CSV
 records which background picture was on screen, and — at the end, so existing
-scripts keep working — `video_file`, `modality` (`audio`, `av` or `video`) and
-`video_late_start_ms`. The session details include **Presentation** (sound
-only, sound and picture, or picture only) and, when the stimulus folder has a
-`dataset_description.json` (imported databases and the bundled samples do),
-**Stimulus source**: the database, its licence and its DOI.
+scripts keep working — `video_file`, `modality` (`audio`, `av` or `video`),
+`video_late_start_ms` and `answered_with` (`mouse` or `key`: a click's reaction
+time includes the pointer's trip to the face, a key's doesn't). The session
+details include **Presentation** (sound only, sound and picture, or picture
+only), **Answer layout** (circle or column) with, for the circle, **Pointer
+start** (how many mouse answers began at its centre) and, when the stimulus
+folder has a `dataset_description.json` (imported databases and the bundled
+samples do), **Stimulus source**: the database, its licence and its DOI.
+
+The tables cover the original five emotions (always, as the original's did) and
+any of calm, disgusted and surprised that was played or chosen; a session of
+the original five therefore has the original's 5×5 confusion matrix.
 
 **If a session is interrupted** (a crash, a power cut, the window closed), its
 trials are not lost: each one is written to
@@ -651,21 +703,22 @@ pytest -v tests/test_timing.py   # just the timing tests
 
 ```
 emognition/
-  core/        UI-free logic: emotions, stimuli, timing, scoring, session modes
+  core/        UI-free logic: emotions (codes, words, your names for them), stimuli, timing,
+               scoring, session modes, the answer faces' layout
   audio/       Loudness normalization (RMS, LUFS, peak), speech endpoints/trim, clip analysis,
                the sound/picture sync rule, SPL tone
   video/       ffmpeg (bundled) as a subprocess: probe, decode, sound tracks; refresh arithmetic
   naming/      BIDS-style canonical names + legacy parser + TSV manifest; pairing by name;
                database importer (RAVDESS, CREMA-D)
   playlist.py  What each trial plays, settled before the participant's window opens
-  imaging/     Backgrounds, picture import, the calibration clip cards (Pillow)
+  imaging/     Backgrounds, picture import, the calibration clip cards, the emoticon faces (Pillow)
   ui/          PyQt6 setup/calibration/monitor windows; PsychoPy experiment window
   reports/     HTML, PDF, Excel, CSV writers
   io/          File helpers: open/reveal, autosave and resume, spreadsheet-safe text
 assets/
   audio/       10 reference clips (5 emotions × 2 sexes), BIDS-named
-  audiovisual/ 10 RAVDESS samples (video + .wav each; CC BY-NC-SA 4.0, see its README)
-  images/      Emoticon buttons, backgrounds, icon
+  audiovisual/ 16 RAVDESS samples (video + .wav each; CC BY-NC-SA 4.0, see its README)
+  images/      Emoticon buttons (square tiles; round/ for the circle of faces), backgrounds, icon
 matlab/        Original MATLAB sources (reference + homage)
 scripts/       Build helpers; timing spike; import_database.py; make_av_samples.py
 tests/         pytest suite
@@ -733,7 +786,12 @@ Options:
   --save-dir PATH    Output folder for reports [save_location/ next to the app,
                      or in the current folder when run from source]
   --mode MODE        test | passive (Familiarization) | active (Practice)  [test]
-  --emotions TAGS    Comma-separated subset, e.g. hap,sad,ang  [all five]
+  --emotions LIST    Comma-separated emotions by tag or name, e.g. hap,sad,ang or
+                     happy,calm,surprised; 'all' for all eight  [the original five]
+  --emotion-name E=NAME  Call an emotion by your own word, e.g. scared=Fearful
+                     (repeat for more): captions (English), prompts, reports
+  --layout L         ring | column: the answer faces on a circle, the pointer put
+                     at its centre when the answer opens, or the original's column  [ring]
   --caption LANG     none | english | mandarin | spanish  [none]
   --volume FLOAT     Playback volume 0–1, for the clips and the SPL tone  [0.8]
   --fullscreen       Run the experiment window fullscreen
@@ -811,7 +869,7 @@ For commercial / proprietary licensing inquiries regarding the original author's
 own contributions, contact the author directly.
 
 **Bundled third-party material keeps its own licence**
-([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)): the ten audiovisual sample
+([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)): the sixteen audiovisual sample
 clips in `assets/audiovisual/` are from
 [RAVDESS](https://zenodo.org/records/1188976) (Livingstone & Russo, 2018) under
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) —
@@ -829,7 +887,7 @@ Emognition 3 builds on the shoulders of:
 - **openpyxl**, **fpdf2**, **matplotlib** — report generation
 - **soundfile / libsndfile** — audio I/O
 - **RAVDESS** (Steven R. Livingstone and Frank A. Russo) — the bundled
-  audiovisual samples are ten of its recordings. Livingstone SR, Russo FA
+  audiovisual samples are sixteen of its recordings. Livingstone SR, Russo FA
   (2018), *PLoS ONE* 13(5): e0196391,
   [doi:10.1371/journal.pone.0196391](https://doi.org/10.1371/journal.pone.0196391);
   the whole database: [zenodo.org/records/1188976](https://zenodo.org/records/1188976)

@@ -6,6 +6,33 @@ release notes there repeat the version's section below.
 
 ## Unreleased
 
+### Eight emotions
+- **Calm, disgusted and surprised** join the original five, as codes 6, 7 and 8
+  (1–5 are unchanged), each with a face drawn in the original's hand: the set
+  RAVDESS has, which also covers CREMA-D, SAVEE, eNTERFACE'05 and JAVMEPS. File
+  names say `emotion-calm`, `-disgusted`, `-surprised` (or `disgust`,
+  `surprise`), and legacy names `_cal_`, `_dis_`, `_sur_`.
+- A session tests the emotions ticked in the setup window; the three new ones
+  are ticked for you when the stimulus folder has such clips. The command line
+  takes `--emotions all` (the default stays the original five).
+- **Your own names.** *Calibration → Emotions* lists the eight emotions and lets
+  you call each by your own word (*fearful* for scared): shown under its face
+  (Caption: English), in prompts, in the monitor and in every report
+  (`--emotion-name`). Codes and file names don't change.
+- The reports' tables cover the original five, plus any of the new three that
+  was played or chosen: a session of the original five looks as before.
+
+### The answer faces
+- **On a circle, equally far.** The faces are round buttons on a circle at the
+  right of the screen, and the pointer is put at its centre when the answer
+  opens (it is hidden while a clip plays): no face is quicker to reach with the
+  mouse than another. *Setup → Faces* (`--layout`) keeps the original's column
+  as an option; an interrupted session from before resumes in its column.
+- The reports record the layout and how many mouse answers began at the
+  circle's centre, and the per-trial CSV whether each answer was a click or a
+  key (`answered_with`). Where a desktop won't let a program move the pointer,
+  a round button at the circle's centre, clicked before each clip, takes over.
+
 ### Audiovisual stimuli
 - **A talking face with its voice.** A stimulus can be a video, with its sound
   in a `.wav` of the same name or in the video itself. The setup window's
@@ -21,25 +48,31 @@ release notes there repeat the version's section below.
   alike: a sound file starts with the first frame unless `calibration.json`
   says otherwise, and a pair whose lengths disagree is refused, by name, before
   the session starts.
-- **Bundled samples:** ten audiovisual clips from
-  [RAVDESS](https://zenodo.org/records/1188976) (two actors, the five emotions;
+- **Bundled samples:** sixteen audiovisual clips from
+  [RAVDESS](https://zenodo.org/records/1188976) (two actors, its eight emotions;
   Livingstone & Russo, 2018; CC BY-NC-SA 4.0, non-commercial use), each a video
   and its lossless sound file. *Setup → Samples* picks them.
 
 ### Stimuli
-- **Import database…** (Calibration → Stimuli, or `scripts/import_database.py`)
-  copies a downloaded RAVDESS or CREMA-D — straight from its zip files — into
-  Emognition's names, with each file's original name, the licence and the
-  citation beside the copies. The download is never changed.
+- **Import database…** (beside Browse in the setup window, in Calibration →
+  Stimuli, or `scripts/import_database.py`) copies a downloaded RAVDESS or
+  CREMA-D — straight from its zip files — into Emognition's names, with each
+  file's original name, the licence and the citation beside the copies. The
+  download is never changed. Started from the setup window, the copy becomes
+  the Stimulus folder.
 - A guide to published databases (RAVDESS, CREMA-D, JAVMEPS, SAVEE, eNTERFACE'05,
   MEAD, GEMEP, IEMOCAP, MSP-IMPROV), with their access terms as checked, in the
   Calibration window's help and in `docs/stimulus-databases.md`.
 - BIDS-style names take `sentence-` and `voice-`; `emotion-fearful` is scared;
-  a name with another emotion is listed as "not one of the five emotions".
+  a name with an emotion Emognition has no face for (contempt, boredom…) is
+  listed as "not one of Emognition's emotions".
 - Renaming to BIDS style renames a video and its sound file together, after a
   confirmation. Hidden files (macOS `._` companions) are skipped everywhere.
 
 ### Calibration
+- **Use for sessions** makes the folder Calibration is looking at the setup
+  window's Stimulus folder: beside the folder at the top, and after Apply for
+  the calibrated copies.
 - A video is calibrated through its sound and copied unchanged; trimming cuts
   sound and picture together (`calibration.json` records where the sound
   starts). **Trim silence** can be switched off and its padding set;
@@ -57,12 +90,15 @@ release notes there repeat the version's section below.
 - `--stimulus-dir` (`--audio-dir` still works).
 
 ### Fixes
+- The HTML report's details card kept one column outside its border when the
+  stimulus folder's path was long; long values now wrap, and the five summary
+  tiles share one row.
 - A missing or empty stimulus folder is a plain message, not a traceback.
 - The Clip check's Play button showed the SPL tone's tooltip.
 
 ### Downloads
 - The bundles include ffmpeg (from imageio-ffmpeg; GPL) and the samples: about
-  37 MB more per download (on Linux: 29 MB of ffmpeg, 7 MB of samples).
+  42 MB more per download (on Linux: 29 MB of ffmpeg, 12 MB of samples).
   `--selfcheck` writes, decodes and reads a test video with the bundle's own
   ffmpeg.
 

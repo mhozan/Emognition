@@ -12,7 +12,7 @@ for your computer under **Assets** below.
 On an Intel Mac, run Emognition from source: see the
 [README](https://github.com/mhozan/Emognition#installation).
 
-> The bundled audiovisual samples are ten recordings from
+> The bundled audiovisual samples are sixteen recordings from
 > [RAVDESS](https://zenodo.org/records/1188976) (Livingstone & Russo, 2018,
 > *PLoS ONE* 13(5): e0196391), under
 > [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/):

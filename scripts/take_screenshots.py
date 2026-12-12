@@ -106,7 +106,7 @@ save(annotate(img, "Experimenter setup: participant, mode, emotions, and the sti
                    "sound files, videos, or both -- before each session."), "setup.png")
 
 
-# ── 2. Calibration — four tabs ───────────────────────────────────────────────
+# ── 2. Calibration — five tabs ───────────────────────────────────────────────
 from PyQt6.QtCore import QEventLoop, QTimer
 
 from emognition.ui.calibration_window import CalibrationWindow
@@ -142,12 +142,20 @@ for index, name, caption in (
     (3, "calibration_tone.png",
      "SPL tone: a 1 kHz tone at the recordings' average level, played at the session's Volume, "
      "for setting the presentation level on a sound level meter."),
+    (4, "calibration_emotions.png",
+     "Emotions: the eight emotions with their report codes and file-name words, and a field to "
+     "call each by your own word (here scared is shown as \"Fearful\"): under its face, in "
+     "prompts and in every report."),
 ):
     w2.tabs.setCurrentIndex(index)
     settle(w2)
+    if index == 4:
+        w2.emotions.apply_names({"scared": "Fearful"})    # one renamed, to show what it does
     w2.folder.setText("<your stimulus folder>")   # no local paths in the docs
     img = grab_widget(w2)
     w2.folder.setText(audiovisual_dir())
+    if index == 4:
+        w2.emotions.reset_names()
     save(annotate(img, caption), name)
 w2._wait_for_task()
 w2.close()
