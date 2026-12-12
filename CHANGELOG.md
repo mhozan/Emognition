@@ -95,13 +95,20 @@ release notes there repeat the version's section below.
 
 ### Setup window
 - New defaults: English captions, replays allowed (up to 5 per trial), no key
-  numbers on the faces, Volume 1.0, experimenter MH. *Reset to defaults* goes
-  back to these, the experimenter included; it keeps the folders and the
-  Volume. (The command line keeps its own defaults, so existing command lines
-  mean what they meant.)
-- The window keeps its size: **Present** is always there (greyed out at Audio
-  only for a folder without videos), the options that come and go keep their
-  room, and the line under the Stimulus folder always has room for two lines.
+  numbers on the faces, Volume 1.0. *Reset to defaults* goes back to these; it
+  keeps the folders, the experimenter and the Volume. A new installation's
+  experimenter is "MH", the initials of Emognition's creator. (The command
+  line keeps its own defaults, so existing command lines mean what they meant.)
+- **Nothing in the window moves** when a box is ticked or a list chosen from:
+  **Present** is always there (greyed out at Audio only for a folder without
+  videos), *Retry until correct* stays in its place (greyed out outside
+  Practice), the options that come and go keep their room, the Proceed button
+  keeps its width, and the line under the Stimulus folder always has room for
+  two lines.
+- Every drop-down is a short list under its box that scrolls (Background's
+  forty pictures used to open as a menu as tall as the screen), with roomier
+  rows; **Caption** offers English (default), Spanish, Chinese (Traditional)
+  and None.
 - The **Calibration...** button is now **Calibration & settings...**: the
   window it opens also holds your names and keys for the emotions.
 - The bundled stimulus sets are a line of links under the stimulus count
@@ -117,6 +124,11 @@ release notes there repeat the version's section below.
   (`normalized`, `trimmed_start`, `trimmed_end`, `pad_s`, `pad_end_s`).
   `scripts/calibrate_audio.py` has `--no-trim-start`, `--no-trim-end` and
   `--pad-end-ms`.
+- The tabs hold still: each status line always has room for two lines, so the
+  charts and tables under it no longer jump as a preview comes in, and a new
+  preview leaves the help panel and the table scrolled where they were. Long
+  file names end in an ellipsis (the whole name in a tooltip), so the tables'
+  other columns show.
 - **Use for sessions** makes the folder Calibration is looking at the setup
   window's Stimulus folder: beside the folder at the top, and after Apply for
   the calibrated copies.
@@ -137,6 +149,9 @@ release notes there repeat the version's section below.
 - `--stimulus-dir` (`--audio-dir` still works).
 
 ### Fixes
+- Loudness & trim: a preview overtaken by a change of settings (a box ticked
+  while it was being worked out) was shown as current, and Apply would have
+  written it. Each preview now knows the settings it was made for.
 - The **Import a database** dialog and the setup window grow to hold their
   text: what the dialog says about a download (the plan, the licence, the
   citation) used to squeeze its fields and buttons onto each other, and a long

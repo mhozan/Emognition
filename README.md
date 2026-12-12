@@ -307,24 +307,24 @@ The settings are grouped in boxes: **Participant**, **Session**, **Order and
 replays** and **Engagement and pacing** on the left; **Participant screen** and
 **Stimuli and files** on the right. Hover over any setting for what it does, what
 it does to the data, and its default. Settings that don't apply to the current
-choices are hidden: Retry until correct outside Practice, the slideshow options
-until Slideshow is ticked, the replay limit until replays are allowed.
+choices are greyed out or hidden in their place — Retry until correct outside
+Practice, Present for a folder without videos, the slideshow options until
+Slideshow is ticked, the replay limit until replays are allowed — and the line
+under the Stimulus folder always has room for two lines: nothing in the window
+moves when you tick a box or choose from a list.
 
 Your settings are remembered: they're saved when a session starts, when
 Calibration & settings opens and when the window closes. **Reset to defaults**
 (top right) puts every session option back — Test with the folder's emotions,
 shuffled, up to 5 replays, full screen, faces in a circle without key numbers,
-English captions, the calm gradient, no pacing, audiovisual, and the
-experimenter — and keeps the stimulus and save folders, the Volume (your SPL
-calibration depends on it, and a reset must not make sessions louder) and your
-names and keys for the emotions. A new installation starts with the Volume at
-1.0 (full scale). (These are the setup window's defaults. The command line
-keeps its own, older ones — no caption, no replays, key numbers shown, Volume
-0.8 — so that existing command lines mean what they meant; see the CLI
-reference.)
-
-The window keeps its size: options that don't apply are hidden with their room
-kept, and the line under the Stimulus folder always has room for two lines.
+English captions, the calm gradient, no pacing, audiovisual — and keeps the
+stimulus and save folders, the experimenter, the Volume (your SPL calibration
+depends on it, and a reset must not make sessions louder) and your names and
+keys for the emotions. A new installation starts with the Volume at 1.0 (full
+scale) and the experimenter "MH", the initials of Emognition's creator: type
+your own. (These are the setup window's defaults. The command line keeps its
+own, older ones — no caption, no replays, key numbers shown, Volume 0.8 — so
+that existing command lines mean what they meant; see the CLI reference.)
 
 **Emotions** are the ones tested: only their clips are played and only their
 faces shown, numbered 1..N. The original five are yours to tick; **Calm**,
