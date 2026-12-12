@@ -743,6 +743,30 @@ pytest                           # the whole suite; no display or audio needed
 pytest -v tests/test_timing.py   # just the timing tests
 ```
 
+### Testing the pointer on a Wayland desktop
+
+With the faces on a circle, the pointer is put at the circle's centre when an
+answer opens. Under Wayland a program can only *ask* the desktop to do that, so
+whether it works depends on the desktop, its version and the display's scale —
+and neither the test suite (no display) nor a virtual X server can tell.
+`scripts/wayland_qa/` runs the real thing without a screen: GNOME's compositor
+(mutter) with its own Xwayland, in a private session that reads and changes
+nothing of yours, and a hand that moves its pointer the way a mouse would.
+
+```bash
+# A short silent session answered by that hand; "OK" (exit 0) if every answer
+# truly started at the circle's centre and Emognition counted it so.
+scripts/wayland_qa/desktop.sh --scale 1.25 .venv/bin/python scripts/wayland_qa/session.py
+# ...with the hand in motion as each answer opens, and what was asked and reported:
+scripts/wayland_qa/desktop.sh --scale 1.25 .venv/bin/python scripts/wayland_qa/session.py --hand moving --trace
+# Where a pointer the program moves really lands (the measurement behind core/homing.py):
+scripts/wayland_qa/desktop.sh --scale 1.25 .venv/bin/python scripts/wayland_qa/probe.py
+```
+
+Linux with GNOME; `desktop.sh` lists what it needs and fetches the small `mutter`
+program on first use if it isn't installed (no root). Worth repeating after a
+GNOME or Xwayland update, and at other scales (`--scale 2.5 --monitor 3840x2400`).
+
 ### Project layout
 
 ```
@@ -764,7 +788,8 @@ assets/
   audiovisual/ 16 RAVDESS samples (video + .wav each; CC BY-NC-SA 4.0, see its README)
   images/      Emoticon buttons (square tiles; round/ for the circle of faces), backgrounds, icon
 matlab/        Original MATLAB sources (reference + homage)
-scripts/       Build helpers; timing spike; import_database.py; make_av_samples.py
+scripts/       Build helpers; timing spike; import_database.py; make_av_samples.py;
+               wayland_qa/ (the pointer on a Wayland desktop, tested without a screen)
 tests/         pytest suite
 ```
 
