@@ -162,6 +162,21 @@ def test_the_faces_layout_is_a_setting_recorded_with_the_session(window):
     assert window.faces.currentData() == "column"
 
 
+def test_key_numbers_can_be_switched_off_for_either_layout(window, monkeypatch):
+    assert window.key_numbers.isChecked() and window.settings_from_form().key_numbers       # as before
+    window.key_numbers.setChecked(False)
+    for layout in ("ring", "column"):
+        window.faces.setCurrentIndex(window.faces.findData(layout))
+        s = window.settings_from_form()
+        assert (s.layout, s.key_numbers) == (layout, False) and "--no-key-numbers" in s.to_argv()
+    window.key_numbers.setChecked(True)
+    window.apply_settings(s)
+    assert not window.key_numbers.isChecked()                       # remembered
+    monkeypatch.setattr(window, "_choose", lambda *a, **k: "Reset")
+    window._reset_settings()
+    assert window.key_numbers.isChecked()                           # a default like the others
+
+
 # -- the setup window and Calibration --------------------------------------------------------
 
 def test_import_database_opens_calibration_on_its_dialog_and_uses_the_copy(app, window, tmp_path, monkeypatch):

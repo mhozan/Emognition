@@ -336,6 +336,9 @@ _TIPS = {
         "or speaker-01_emotion-angry_sex-f.wav (BIDS-style). Use Calibration... first to check the "
         "names, equalise loudness and trim silence; its Import database... brings in RAVDESS or "
         "CREMA-D."),
+    "key_numbers": (
+        "Show each face's answer key on it: a number beside a square face, a small badge on a "
+        "round one. Untick for faces without numbers; the keys work either way."),
     "import_db": (
         "Bring in a downloaded database (RAVDESS, CREMA-D): opens Calibration and its Import "
         "database... dialog. The download is copied under Emognition's names (it is never "
@@ -539,7 +542,7 @@ class ConfigWindow(QWidget):
         left.addStretch(1)
 
         box, g = self._group("Participant screen")
-        self._labelled(g, 0, "Faces", self.faces, _TIPS["layout"])
+        self._labelled(g, 0, "Faces", self.faces, _TIPS["layout"], self.key_numbers)
         self._labelled(g, 1, "Caption", self.caption, _TIPS["caption"])
         self._labelled(g, 2, "Background", self.background, _TIPS["background"])
         g.addWidget(_row(self.bg_preview, 12, self.add_picture), 3, 1, 1, 2)
@@ -648,6 +651,9 @@ class ConfigWindow(QWidget):
         for label, value in _LAYOUT_ITEMS:
             self.faces.addItem(label, value)
         self._tip(tips["layout"], self.faces)
+        self.key_numbers = QCheckBox("Key numbers")
+        self.key_numbers.setChecked(True)
+        self._tip(tips["key_numbers"], self.key_numbers)
         self.mode = QComboBox()
         for value in _MODES:
             self.mode.addItem(_MODE_ITEMS[value], value)
@@ -1155,6 +1161,7 @@ class ConfigWindow(QWidget):
             emotions=[t for t, b in self.emotion_boxes.items() if b.isChecked()],
             emotion_names=dict(self._emotion_names),
             layout=self.faces.currentData() or DEFAULT_LAYOUT,
+            key_numbers=self.key_numbers.isChecked(),
             mode=self._mode_value(),
             background=self._background_value(),
             slideshow=self.slideshow.isChecked(),
@@ -1184,6 +1191,7 @@ class ConfigWindow(QWidget):
         for tag, box in self.emotion_boxes.items():
             box.setChecked(tag in s.emotions)
         self.faces.setCurrentIndex(max(0, self.faces.findData(s.layout)))
+        self.key_numbers.setChecked(s.key_numbers)
         self.allow_replays.setChecked(s.allow_replays)
         if s.allow_replays:
             self._set_replay_limit(s.max_replays)   # the saved number is the experimenter's

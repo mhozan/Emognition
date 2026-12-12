@@ -173,6 +173,9 @@ class ExperimentSettings:
     emotion_names: dict[str, str] = field(default_factory=dict)
     # The answer faces: "ring" (a circle, equal mouse travel) | "column" (the original).
     layout: str = DEFAULT_LAYOUT
+    # Show each face's answer key on it (a number beside a square face, a badge
+    # on a round one). The keys work either way.
+    key_numbers: bool = True
     mode: str = "test"           # "test" | "passive" | "active"
     # Participant-window background (MATLAB: "Pictures Directory", "Pics Interval",
     # "Shuffle images randomly"): "default" (the calm gradient) | "none" | a picture
@@ -245,6 +248,8 @@ class ExperimentSettings:
             argv.append(f"--emotion-name={word}={name}")
         if self.layout != DEFAULT_LAYOUT:
             argv += ["--layout", self.layout]
+        if not self.key_numbers:
+            argv.append("--no-key-numbers")
         if self.mode != "test":
             argv += ["--mode", self.mode]
         if self.background_spec != SPEC_DEFAULT:

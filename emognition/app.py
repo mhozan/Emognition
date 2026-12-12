@@ -626,6 +626,7 @@ def _run_session(args: argparse.Namespace) -> int:
             modality=modality,
             av_offset=args.av_offset_ms / 1000.0,
             layout=layout,
+            key_numbers=args.key_numbers,
         )
         experiment.on_status = _emit             # "paused" / "resumed" -> the monitor
         # A resumed session tells the monitor what's already done, so its trial
@@ -1045,6 +1046,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the answer faces: ring (default: on a circle, the pointer put at "
                              "its centre when the answer opens, so every face is equally far) "
                              "or column (the original's column on the right)")
+    parser.add_argument("--key-numbers", action=argparse.BooleanOptionalAction, default=True,
+                        help="show each face's answer key on it: a number beside a square face, "
+                             "a badge on a round one (default: on; the keys work either way)")
     parser.add_argument("--caption", choices=["none", "english", "mandarin", "spanish"],
                         default="none", help="emoticon caption language (default: none)")
     parser.add_argument("--fullscreen", action="store_true",

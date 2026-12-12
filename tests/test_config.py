@@ -192,3 +192,10 @@ def test_the_experimenters_names_for_emotions_reach_the_command_line(tmp_path):
     assert _parse(ExperimentSettings()).emotion_name is None
     path = s.save(str(tmp_path / "settings.json"))
     assert ExperimentSettings.load(path).emotion_names == s.emotion_names
+
+
+def test_key_numbers_show_unless_switched_off():
+    assert ExperimentSettings().key_numbers and _parse(ExperimentSettings()).key_numbers
+    assert "--no-key-numbers" not in ExperimentSettings().to_argv()
+    hidden = ExperimentSettings(key_numbers=False)
+    assert "--no-key-numbers" in hidden.to_argv() and not _parse(hidden).key_numbers

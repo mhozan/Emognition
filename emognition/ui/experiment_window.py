@@ -295,20 +295,22 @@ class EmotionButton:
         size: float,
         caption: Caption,
         *,
-        badge: bool = False,
         shape: str = "tile",
+        hint: bool = True,
     ) -> None:
         self.emotion = emotion
         self.number = number
         self.pos = (float(pos[0]), float(pos[1]))
         self.half = size / 2.0
         self.round = shape == "round"       # a round button (the ring's) or the original's square tile
+        self.hint = hint                    # whether its key number is shown
         # The key hint (1..N for the buttons actually shown, not the emotion's
-        # canonical code). The original's column has room for a large number to
-        # the left of the face. On a circle (*badge*) it is a small badge on the
-        # picture's own rim: the picture is then the face on a canvas a
-        # little larger than itself, drawn that much larger, the face still
+        # canonical code), when it is shown. The original's column has room for
+        # a large number to the left of the face. A round button carries it as
+        # a small badge on its own rim: the picture is then the face on a canvas
+        # a little larger than itself, drawn that much larger, the face still
         # *size* across and centred on *pos*.
+        badge = hint and self.round
         shown = size * (1.0 + 2.0 * BADGE_PAD) if badge else size
         self.stim = visual.ImageStim(
             win,
@@ -324,7 +326,7 @@ class EmotionButton:
         # TextStim.opacity makes PsychoPy rebuild the whole pyglet Label on the
         # next draw (psychopy/visual/text.py), which used to happen for every
         # button on every frame; switching variants is free.
-        self._labels = {} if badge else {
+        self._labels = {} if self.round or not hint else {
             level: visual.TextStim(
                 win, text=str(number), pos=(pos[0] - size * 0.85, pos[1]),
                 height=size * 0.45, color="white", opacity=level, autoLog=False,
@@ -552,6 +554,7 @@ class TestExperiment:
         modality: Modality | str = Modality.AUDIO,
         av_offset: float = 0.0,
         layout: AnswerLayout | str = AnswerLayout.RING,
+        key_numbers: bool = True,
     ) -> None:
         self.win = win
         self.mouse = event.Mouse(win=win, visible=True)
@@ -649,9 +652,11 @@ class TestExperiment:
             size, spacing = column_layout(n, button_size)
             ys = [((n - 1) / 2 - i) * spacing for i in range(n)]
             places = [(0.45, y) for y in ys]
+        # Each face shows its key number unless the experimenter switched the
+        # numbers off (the keys work all the same).
         self.buttons = [
-            EmotionButton(win, emo, number=i + 1, pos=pos, size=size, caption=caption, badge=ring,
-                          shape="round" if ring else "tile")
+            EmotionButton(win, emo, number=i + 1, pos=pos, size=size, caption=caption,
+                          shape="round" if ring else "tile", hint=bool(key_numbers))
             for i, (emo, pos) in enumerate(zip(active, places))
         ]
         self.key_map: dict[str, Emotion] = {str(i + 1): emo for i, emo in enumerate(active)}
@@ -669,10 +674,12 @@ class TestExperiment:
                      *(f"Correct answer: {e.label}" for e in active)):
             self._prompt_panel(text)
 
-        # Panel behind the number + face column, used only over a picture. (The
-        # ring's numbers are badges with their own ground: no panel.)
-        label_left = 0.45 - size * 0.85 - size * 0.35
+        # Panel behind the number + face column, used only over a picture: as
+        # wide as the faces alone when no number is shown. (The ring's numbers
+        # are badges with their own ground: no panel.)
         half = size / 2.0 + 0.025
+        numbered = any(button.hint for button in self.buttons)
+        label_left = 0.45 - size * 0.85 - size * 0.35 if numbered else 0.45 - half
         self._panels = (
             [_panel(win, label_left, 0.45 + half, ys[-1] - half, ys[0] + half)] if ys else []
         )
