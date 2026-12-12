@@ -66,7 +66,7 @@ and homage.
 | **Engagement and pacing** | Opt-in: a *Next* button between trials (the original's Extra button), a star every N trials, a break screen every N trials. None of it depends on whether answers are right |
 | **Pause and safe quit** | **P** pauses and resumes; **Esc** asks before quitting. A trial interrupted either way is replayed, and the per-trial CSV counts it |
 | **Crash-safe autosave** | Every trial is on disk the moment it ends; an interrupted session resumes at the next trial, in the same order |
-| **Calibration** | Check a stimulus set at a glance (waveform, spectrogram and RMS curve of every clip, flags for clipping, DC offset, noise, cut-off speech; a video's frames on the same time axis); equalise level (RMS by default, or ITU-R BS.1770 loudness) and trim silence — sound and picture together — with before/after charts; BIDS-style renaming; an SPL tone at the session volume. Every step is explained in the window |
+| **Calibration** | Check a stimulus set at a glance (waveform, spectrogram and RMS curve of every clip, flags for clipping, DC offset, noise, cut-off speech; a video's frames on the same time axis); equalise level (RMS by default, or ITU-R BS.1770 loudness) and give every clip the same silence around its speech — a longer one trimmed, sound and picture together; a shorter one padded — with before/after charts; BIDS-style renaming; an SPL tone at the session volume. Every step is explained in the window |
 | **Experimenter monitor** | Live per-trial accuracy and RT on the experimenter's screen while the participant runs |
 | **Reports** | Self-contained HTML, PDF (confusion heatmap + RT charts), Excel (4 sheets), CSV |
 | **Multi-display** | Experiment auto-routes to the participant's screen; setup stays on the experimenter's |
@@ -522,22 +522,29 @@ browsed to — the setup window's Stimulus folder.
   take on your computer, and it can be cancelled.
 - **Loudness & trim**: *Preview* shows what calibration would change for every
   clip (duration, silence before and after the speech, loudness, peak), as a
-  table and as before/after charts with the target, ceiling and padding.
+  table and as before/after charts with the target, the ceiling and each
+  silence's margin.
   *Apply* writes a calibrated copy to `<folder>_calibrated/`, with a
   `calibration.json` record for your methods section, and measures the written
   files again. **Use for sessions** then makes the calibrated folder the setup
   window's Stimulus folder in one click (*Check the calibrated folder* only
   looks at it).
   Each adjustment has its own tick, all on to begin with: **Equalise** the
-  level, trim the silence **before** the speech, trim the silence **after** it.
-  The two trims are set separately, each with its own margin (100 ms kept by
-  default). Untick what you don't want — only the level, say, with every clip's
-  lead-in left as it was recorded; the record says which were made, and with
-  what margins. A video is
+  level, **Set silence** *before* the speech, and *after* it. The two silences
+  are set separately, each to its own margin (100 ms by default) — and *set*
+  is both sides of one coin: a longer silence is trimmed down to the margin,
+  and a shorter one (a recording cut close to the word) is padded up to it with
+  silence. Every clip then has the same lead-in and the same pause after its
+  last word, so the reaction time from the end of the file means the same for
+  each. Untick what you don't want — only the level, say, with every clip's
+  lead-in left as it was recorded; the record says which were made, with what
+  margins, and how much silence each file lost or was given. A video is
   calibrated through its sound — the separate sound file, or its own track
   written out as a `.wav` — and copied unchanged: the record says where in the
   video the trimmed sound starts, and sessions show exactly that stretch, so
-  sound and picture stay together.
+  sound and picture stay together. A stimulus with a video is trimmed but
+  never padded (there is no picture to show under added silence); one that
+  stays short of its margin says so in the table's Note.
 - **SPL tone**: a 1 kHz tone at the recordings' average RMS, played through the
   same stereo stream and at the same Volume as the session's clips, for setting
   the presentation level with a sound level meter.
@@ -581,8 +588,9 @@ browsed to — the setup window's Stimulus folder.
 every 10 ms, and frames within 40 dB of the loudest one count as speech; speech
 starts at the first such frame and ends at the end of the last. What follows is
 trailing silence (188–276 ms in the bundled clips), which the file-offset RT
-includes. Trimming keeps 100 ms before and after the speech and never adds
-silence. Levels are matched by RMS by default (target −23 dBFS: every
+includes. Calibration gives every clip 100 ms before and after the speech:
+more is trimmed, less is padded with silence (a stimulus with a video is only
+trimmed). Levels are matched by RMS by default (target −23 dBFS: every
 calibrated clip then has the RMS the SPL tone plays at), or by ITU-R BS.1770
 loudness (LUFS, target −23, as in EBU R128) or peak; no sample may pass
 −1 dBFS, so a clip that would clip is held below the target and flagged
@@ -799,7 +807,7 @@ GNOME or Xwayland update, and at other scales (`--scale 2.5 --monitor 3840x2400`
 emognition/
   core/        UI-free logic: emotions (codes, words, your names for them), stimuli, timing,
                scoring, session modes, the answer faces' layout, the keys
-  audio/       Loudness normalization (RMS, LUFS, peak), speech endpoints/trim, clip analysis,
+  audio/       Loudness normalization (RMS, LUFS, peak), speech endpoints, trimming and padding, clip analysis,
                the sound/picture sync rule, SPL tone
   video/       ffmpeg (bundled) as a subprocess: probe, decode, sound tracks; refresh arithmetic
   naming/      BIDS-style canonical names + legacy parser + TSV manifest; pairing by name;

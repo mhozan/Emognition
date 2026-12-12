@@ -141,7 +141,7 @@ for index, name, caption in (
      "Clip check: every stimulus's sound quick-checked at once (levels, noise, speech span, flags), "
      "the selected one in full -- its video's frames over the waveform, spectrogram and RMS curve."),
     (2, "calibration_loudness.png",
-     "Loudness & trim: every clip before and after calibration (duration, silence around the speech, "
+     "Loudness & trim: every clip before and after calibration (duration, the silence set around the speech, "
      "loudness, peak); Apply writes a calibrated copy and measures it again."),
     (3, "calibration_tone.png",
      "SPL tone: a 1 kHz tone at the recordings' average level, played at the session's Volume, "
