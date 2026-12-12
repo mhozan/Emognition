@@ -92,7 +92,7 @@ background = resolve_background(SPEC_DEFAULT, picture_folders=background_folders
 # -- 1. a sound-only trial, waiting for its answer -------------------------------------------
 win = open_window()
 exp = TestExperiment(win, caption=Caption.ENGLISH, emotions=list(ORIGINAL_EMOTIONS), mode=SessionMode.TEST,
-                     background=background, allow_replays=True, max_replays=5)
+                     background=background, allow_replays=True, max_replays=5, key_numbers=False)
 exp._progress_frac = 0.4                      # mid-session: 4 of 10 trials done
 for _ in range(5):                            # several draws: every texture is on the GPU
     exp._draw_scene(enabled=True)
@@ -111,7 +111,7 @@ stim = next(s for s in scan_stimuli(audiovisual_dir())
             if s.filename.startswith("speaker-01_emotion-happy"))
 win = open_window()
 exp = TestExperiment(win, caption=Caption.ENGLISH, emotions=list(EMOTIONS_IN_ORDER), mode=SessionMode.TEST,
-                     background=background, modality=Modality.AV)
+                     background=background, modality=Modality.AV, key_numbers=False)
 exp._progress_frac = 0.1
 playback = Playback(sound="", video=stim.video, video_start_s=0.0, duration_s=probe(stim.video).duration)
 request, size = exp._clip_request(playback)

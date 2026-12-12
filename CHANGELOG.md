@@ -15,7 +15,7 @@ release notes there repeat the version's section below.
 - A session tests the emotions ticked in the setup window; the three new ones
   are ticked for you when the stimulus folder has such clips. The command line
   takes `--emotions all` (the default stays the original five).
-- **Your own names.** *Calibration → Emotions & keys* lists the eight emotions and lets
+- **Your own names.** *Calibration & settings → Emotions & keys* lists the eight emotions and lets
   you call each by your own word (*fearful* for scared): shown under its face
   (Caption: English), in prompts, in the monitor and in every report
   (`--emotion-name`). Codes and file names don't change.
@@ -42,7 +42,7 @@ release notes there repeat the version's section below.
   either way.
 
 ### Keys
-- **Your own keys.** *Calibration → Emotions & keys* gives each emotion's
+- **Your own keys.** *Calibration & settings → Emotions & keys* gives each emotion's
   answer, Replay and Begin/Next a key or shortcut of your choice — Ctrl+5, F9,
   a numeric-keypad key (`--key ACTION=KEY`) — so that a response pad, whose
   buttons send whatever keys it was programmed with, can answer. Click a Key
@@ -59,9 +59,9 @@ release notes there repeat the version's section below.
 ### Audiovisual stimuli
 - **A talking face with its voice.** A stimulus can be a video, with its sound
   in a `.wav` of the same name or in the video itself. The setup window's
-  **Present** shows a folder with videos as sound and picture (the default),
-  sound only, or picture only (`--modality`); stimuli that can't be shown that
-  way are left out and counted.
+  **Present** shows a folder with videos as **Audiovisual** (the default),
+  **Audio only** or **Video only** (the picture, silent; `--modality`); stimuli
+  that can't be shown that way are left out and counted.
 - **In sync, and checked.** The sound is scheduled for the screen refresh that
   shows the first frame, and the RT clock starts there; each refresh shows the
   frame due at its middle. Every trial records how late its first frame came;
@@ -74,7 +74,8 @@ release notes there repeat the version's section below.
 - **Bundled samples:** sixteen audiovisual clips from
   [RAVDESS](https://zenodo.org/records/1188976) (two actors, its eight emotions;
   Livingstone & Russo, 2018; CC BY-NC-SA 4.0, non-commercial use), each a video
-  and its lossless sound file. *Setup → Samples* picks them.
+  and its lossless sound file. The setup window's *Bundled examples* line
+  picks them.
 
 ### Stimuli
 - **Import database…** (beside Browse in the setup window, in Calibration →
@@ -92,14 +93,30 @@ release notes there repeat the version's section below.
 - Renaming to BIDS style renames a video and its sound file together, after a
   confirmation. Hidden files (macOS `._` companions) are skipped everywhere.
 
+### Setup window
+- New defaults: English captions, replays allowed (up to 5 per trial), no key
+  numbers on the faces. *Reset to defaults* goes back to these. (The command
+  line keeps its own defaults, so existing command lines mean what they meant.)
+- The **Calibration...** button is now **Calibration & settings...**: the
+  window it opens also holds your names and keys for the emotions.
+- The bundled stimulus sets are a line of links under the stimulus count
+  (*Bundled examples: sound clips · audiovisual clips*) instead of a *Samples*
+  button between Browse and Import database.
+
 ### Calibration
+- **Each adjustment has its own tick**: equalise the level, trim the silence
+  before the speech, trim the silence after it. Untick what you don't want
+  (only the level, say, leaving every clip's lead-in as recorded);
+  `calibration.json` records which were made (`normalized`, `trimmed_start`,
+  `trimmed_end`). `scripts/calibrate_audio.py` has `--no-trim-start` and
+  `--no-trim-end`.
 - **Use for sessions** makes the folder Calibration is looking at the setup
   window's Stimulus folder: beside the folder at the top, and after Apply for
   the calibrated copies.
 - A video is calibrated through its sound and copied unchanged; trimming cuts
   sound and picture together (`calibration.json` records where the sound
-  starts). **Trim silence** can be switched off and its padding set;
-  **Cancel** stops an Apply.
+  starts). The padding kept around the speech can be set; **Cancel** stops an
+  Apply.
 - **Clip check** lists every stimulus's sound, with a Video column, flags for a
   pair out of step or a silent video track, the selected clip's frames on the
   waveform's time axis, and how the video's own sound lines up.
