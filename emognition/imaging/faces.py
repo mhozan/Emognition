@@ -25,8 +25,9 @@ and an open mouth.
 
 Each face comes in two shapes: the original's **square tile** (a grey frame
 round the face, its word under the frame), for the original's column of faces;
-and a **round button** (the face on a white disc, its word under it inside the
-disc), for the circle of faces, where round buttons sit better than squares.
+and a **round button** (the face in the middle of a white disc, its word
+following the disc's lower rim, as on a coin), for the circle of faces, where
+round buttons sit better than squares.
 
 Two users, one drawing:
 
@@ -154,17 +155,20 @@ CAPTION_MARGIN = 2.5
 MIN_LATIN_SIZE = 7.5
 
 # The round button, in the same 100 x 100 units: a white disc with a thin grey
-# edge (the tile's frame, gone round), the face on it. With a word, the face is
-# the tile's size and sits high, the word under it; without, it fills the disc.
+# edge (the tile's frame, gone round), the face in its middle -- always: with a
+# word the face is a little smaller, to leave a band along the rim for it.
 ROUND_DISC = (50.0, 50.0, 49.0)              # centre x, centre y, radius
 ROUND_FACE = (50.0, 50.0, 36.0)              # the face circle with no word...
-ROUND_FACE_WORDED = (50.0, 40.5, 29.5)       # ...and with one under it
-ROUND_LATIN_SIZE = 11.5
-ROUND_LATIN_BASELINE = 82.0
-ROUND_CJK_SIZE = 11.5
-ROUND_CJK_MIDDLE = 78.6
-ROUND_CAPTION_ROOM = 68.0                    # the disc's width where the word stands, less a margin
+ROUND_FACE_WORDED = (50.0, 50.0, 30.5)       # ...and with one round the rim under it
+# The word follows the inside of the lower rim, centred at 6 o'clock, its
+# letters' feet on a circle of this radius and their tops towards the middle.
+ROUND_LATIN_SIZE = 11.0
+ROUND_BASELINE_RADIUS = 42.6
+ROUND_CJK_SIZE = 11.0
+ROUND_CJK_RADIUS = 38.9                      # the circle through the middle of the glyphs
+ROUND_CAPTION_ARC = 150.0                    # degrees of the rim a word may take
 ROUND_MIN_LATIN_SIZE = 7.0
+_X_HEIGHT = 0.54                             # Noto Sans Bold's small letters, as a share of the type size
 
 SUPERSAMPLE = 4
 DEFAULT_SIZE = 512
@@ -318,15 +322,16 @@ def draw_face(draw: ImageDraw.ImageDraw, emotion: str, k: float, *,
 def latin_caption_size(text: str, font_path: str | None = None, *, shape: str = TILE) -> float:
     """The type size (units of 100) *text* is set at: the bundled words' size, or smaller to fit.
 
-    Under the square tile's frame, or (``shape=ROUND``) inside the round button,
-    which has less room.
+    Under the square tile's frame, or (``shape=ROUND``) along the round
+    button's rim, which has more room.
 
     Raises:
         CaptionError: if it would have to be too small to read.
     """
     path = font_path or latin_font_path()
-    if shape == ROUND:
-        full, smallest, room = ROUND_LATIN_SIZE, ROUND_MIN_LATIN_SIZE, ROUND_CAPTION_ROOM
+    if shape == ROUND:      # along the rim: as long as its share of the circle
+        full, smallest = ROUND_LATIN_SIZE, ROUND_MIN_LATIN_SIZE
+        room = math.radians(ROUND_CAPTION_ARC) * _rim_spacing_radius(full)
     else:
         full, smallest = LATIN_SIZE, MIN_LATIN_SIZE
         room = 2 * (min(CAPTION_X, 100.0 - CAPTION_X) - CAPTION_MARGIN)
@@ -354,26 +359,64 @@ def caption_problem(text: str) -> str:
 
 
 def draw_caption(draw: ImageDraw.ImageDraw, text: str, k: float, *, latin: str | None = None,
-                 cjk: tuple[str, int] | None = None, shape: str = TILE) -> None:
-    """*text* centred under the face: Latin on a common baseline, CJK on its visual centre.
+                 cjk: tuple[str, int] | None = None) -> None:
+    """*text* centred under the tile's frame: Latin on a common baseline, CJK on its visual centre.
 
-    Under the tile's frame, or (``shape=ROUND``) inside the round button. *cjk* --
-    (font file, face index) -- sets the caption in that font instead of the
-    Latin one (the generator's Chinese set).
+    *cjk* -- (font file, face index) -- sets the caption in that font instead of
+    the Latin one (the generator's Chinese set).
     """
-    is_round = shape == ROUND
-    centre = ROUND_DISC[0] if is_round else CAPTION_X
     if cjk is not None:
-        size, middle = (ROUND_CJK_SIZE, ROUND_CJK_MIDDLE) if is_round else (CJK_SIZE, CJK_MIDDLE)
-        font = ImageFont.truetype(cjk[0], size * k, index=cjk[1])
+        font = ImageFont.truetype(cjk[0], CJK_SIZE * k, index=cjk[1])
         left, top, right, bottom = draw.textbbox((0, 0), text, font=font, anchor="ls")
-        y = middle * k - (top + bottom) / 2.0
-        draw.text((centre * k - (left + right) / 2.0, y), text, font=font, fill=TEXT, anchor="ls")
+        y = CJK_MIDDLE * k - (top + bottom) / 2.0
+        draw.text((CAPTION_X * k - (left + right) / 2.0, y), text, font=font, fill=TEXT, anchor="ls")
     else:
         path = latin or latin_font_path()
-        font = ImageFont.truetype(path, latin_caption_size(text, path, shape=shape) * k)
-        baseline = ROUND_LATIN_BASELINE if is_round else LATIN_BASELINE
-        draw.text((centre * k, baseline * k), text, font=font, fill=TEXT, anchor="ms")
+        font = ImageFont.truetype(path, latin_caption_size(text, path) * k)
+        draw.text((CAPTION_X * k, LATIN_BASELINE * k), text, font=font, fill=TEXT, anchor="ms")
+
+
+def _rim_spacing_radius(size: float) -> float:
+    """The circle a rim caption's letters are spaced along: through the middle of its small letters.
+
+    Spaced along their feet the letters' tops (nearer the centre, where the
+    circle is shorter) would crowd; along their middle the word reads evenly.
+    """
+    return ROUND_BASELINE_RADIUS - _X_HEIGHT * size / 2.0
+
+
+def draw_caption_on_rim(image: Image.Image, text: str, k: float, *, latin: str | None = None,
+                        cjk: tuple[str, int] | None = None) -> None:
+    """*text* along the inside of the round button's lower rim, centred at 6 o'clock.
+
+    Each letter is drawn upright on a small layer of its own, turned to stand on
+    the circle (its top towards the middle) and laid in place; the letters keep
+    the spacing the font gives them (kerning included), measured along the
+    circle. *image* is the button being drawn (RGBA, at *k* pixels per unit).
+    """
+    if cjk is not None:
+        size = ROUND_CJK_SIZE
+        font = ImageFont.truetype(cjk[0], size * k, index=cjk[1])
+        radius, spacing, anchor = ROUND_CJK_RADIUS, ROUND_CJK_RADIUS, "mm"      # glyphs centred on the circle
+    else:
+        path = latin or latin_font_path()
+        size = latin_caption_size(text, path, shape=ROUND)
+        font = ImageFont.truetype(path, size * k)
+        radius, spacing, anchor = ROUND_BASELINE_RADIUS, _rim_spacing_radius(size), "ms"   # feet on the circle
+    cx, cy = ROUND_DISC[0] * k, ROUND_DISC[1] * k
+    total = font.getlength(text)
+    box = 2 * round(1.5 * size * k)                    # room for any letter, however it is turned
+    for i, letter in enumerate(text):
+        if letter.isspace():
+            continue
+        # Where the letter's middle falls along the word, as an angle from 6 o'clock (to the right: positive).
+        along = (font.getlength(text[:i]) + font.getlength(text[:i + 1])) / 2.0 - total / 2.0
+        angle = along / (spacing * k)
+        layer = Image.new("RGBA", (box, box), (*TEXT, 0))
+        ImageDraw.Draw(layer).text((box / 2, box / 2), letter, font=font, fill=(*TEXT, 255), anchor=anchor)
+        layer = layer.rotate(math.degrees(angle), resample=Image.Resampling.BICUBIC)
+        x, y = cx + radius * k * math.sin(angle), cy + radius * k * math.cos(angle)
+        image.alpha_composite(layer, (round(x - box / 2), round(y - box / 2)))
 
 
 def render_face(emotion: str, caption: str | None = None, size: int = DEFAULT_SIZE, *,
@@ -402,12 +445,14 @@ def render_face(emotion: str, caption: str | None = None, size: int = DEFAULT_SI
         draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(*PAPER, 255), outline=(*FRAME_GREY, 255),
                      width=round(STROKE * k))
         draw_face(draw, emotion, k, place=ROUND_FACE_WORDED if caption else ROUND_FACE, frame=False)
+        if caption:
+            draw_caption_on_rim(image, caption, k, latin=latin, cjk=cjk)
     else:
         image = Image.new("RGB", (big, big), PAPER)
         draw = ImageDraw.Draw(image)
         draw_face(draw, emotion, k)
-    if caption:
-        draw_caption(draw, caption, k, latin=latin, cjk=cjk, shape=shape)
+        if caption:
+            draw_caption(draw, caption, k, latin=latin, cjk=cjk)
     return image.resize((size, size), Image.Resampling.LANCZOS)
 
 

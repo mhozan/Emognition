@@ -127,16 +127,34 @@ class EmotionsTab(QWidget):
         layout.addSpacing(8)
         layout.addLayout(buttons)
         layout.addStretch(1)
+        self._faces_shown: dict[Emotion, str] = {}      # the name each face was last drawn with
         self.show_names()
 
     # -- what is shown ----------------------------------------------------------------
 
     def show_names(self) -> None:
-        """Fill the fields and draw the faces from the names in force."""
+        """Fill the fields from the names in force (and redraw the faces, if the tab is showing)."""
         for emotion in EMOTIONS_IN_ORDER:
             self.fields[emotion].setText(emotion.label)
-            self.faces[emotion].setPixmap(_face_pixmap(emotion))
         self.reset_btn.setEnabled(bool(emotion_names()))
+        if self.isVisible():
+            self.draw_faces()
+
+    def draw_faces(self) -> None:
+        """Draw each face with its name in force (only those whose name changed since last time).
+
+        Left until the tab is first shown: eight drawings take a fifth of a
+        second, which the Calibration window shouldn't spend opening on its
+        first tab.
+        """
+        for emotion in EMOTIONS_IN_ORDER:
+            if self._faces_shown.get(emotion) != emotion.label:
+                self.faces[emotion].setPixmap(_face_pixmap(emotion))
+                self._faces_shown[emotion] = emotion.label
+
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt signature)
+        super().showEvent(event)
+        self.draw_faces()
 
     def set_counts(self, by_emotion: dict[Emotion, int] | None) -> None:
         """How many stimuli of each emotion the folder has (``None``: it can't be read)."""

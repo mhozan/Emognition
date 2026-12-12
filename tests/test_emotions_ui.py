@@ -300,6 +300,8 @@ def test_the_emotions_tab_lists_the_eight_with_their_words_and_counts(app, calib
         "Happy", "Scared", "Neutral", "Sad", "Angry", "Calm", "Disgusted", "Surprised"]
     assert file_words(Emotion.SCARED) == "scared, SCA (also fear, fearful)"
     assert file_words(Emotion.HAPPY) == "happy, HAP"
+    assert all(label.pixmap().isNull() for label in tab.faces.values())         # not drawn until the tab shows
+    tab.draw_faces()
     assert all(not label.pixmap().isNull() for label in tab.faces.values())
     calib.folder.setText(str(_folder(tmp_path / "set", "01_hap_f.wav", "02_hap_m.wav", "01_cal_f.wav")))
     calib._count_emotions()

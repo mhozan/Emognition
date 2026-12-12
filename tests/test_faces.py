@@ -22,6 +22,7 @@ from emognition.imaging.faces import (
     LATIN_SIZE,
     ROUND,
     ROUND_LATIN_SIZE,
+    ROUND_MIN_LATIN_SIZE,
     CaptionError,
     caption_problem,
     latin_caption_size,
@@ -131,16 +132,59 @@ def test_a_round_button_is_a_white_disc_clear_outside_it():
     assert _same(render_face("happy", None, 256, shape=ROUND), render_face("happy", "", 256, shape=ROUND))
 
 
-def test_a_word_has_less_room_in_the_round_button_than_under_the_tile():
-    assert latin_caption_size("asustado", shape=ROUND) == ROUND_LATIN_SIZE
-    assert latin_caption_size("sorprendido", shape=ROUND) < ROUND_LATIN_SIZE         # set a touch smaller
-    assert latin_caption_size("extremely surprised") < LATIN_SIZE                    # fits under the tile...
+def test_a_word_follows_the_round_buttons_rim_where_it_has_more_room_than_under_the_tile():
+    for word in ("asustado", "sorprendido", "disgusted", "grossed out"):
+        assert latin_caption_size(word, shape=ROUND) == ROUND_LATIN_SIZE              # the full size
+    # A long name is set smaller in both shapes, and still fits both...
+    assert latin_caption_size("extremely surprised") < LATIN_SIZE
+    assert ROUND_MIN_LATIN_SIZE <= latin_caption_size("extremely surprised", shape=ROUND) < ROUND_LATIN_SIZE
+    assert render_face("surprised", "extremely surprised", 128, shape=ROUND).size == (128, 128)
+    # ...until it would be too small to read. A name must fit both shapes: the
+    # experimenter may switch layouts.
     with pytest.raises(CaptionError, match="too long"):
-        latin_caption_size("extremely surprised", shape=ROUND)                       # ...not in the disc
-    # A name must fit both shapes: the experimenter may switch layouts.
-    assert caption_problem("fearful") == "" and caption_problem("grossed out") == ""
-    assert "too long" in caption_problem("extremely surprised")
+        latin_caption_size("W" * 24, shape=ROUND)
+    assert caption_problem("fearful") == "" and caption_problem("extremely surprised") == ""
+    assert "too long" in caption_problem("W" * 24)
     assert "has no" in caption_problem("害怕")
+
+
+def _ink(image, box):
+    """The bounding box of the dark strokes inside *box* of an RGBA button (seen on white), or None."""
+    on_white = Image.alpha_composite(Image.new("RGBA", image.size, (255, 255, 255, 255)), image.convert("RGBA"))
+    dark = on_white.crop(box).convert("L").point(lambda v: 255 if v < 90 else 0)
+    found = dark.getbbox()
+    if found is None:
+        return None
+    left, top, right, bottom = found
+    return left + box[0], top + box[1], right + box[0], bottom + box[1]
+
+
+@pytest.mark.parametrize("caption", [None, "happy", "sorprendido"])
+def test_the_face_is_in_the_middle_of_its_round_button_caption_or_not(caption):
+    """The face doesn't move up to make room for a word: the word goes round the rim."""
+    size = 512
+    button = render_face("neutral", caption, size, shape=ROUND)
+    # The face circle's outline, looked for clear of the rim's lettering (the
+    # upper three quarters, and the middle rows for its width).
+    left, top, right, _ = _ink(button, (0, 0, size, size * 3 // 4))
+    assert abs((left + right) / 2 - size / 2) <= 2                    # centred left to right...
+    radius = (right - left) / 2
+    assert abs((top + radius) - size / 2) <= 2                        # ...and top to bottom
+    assert radius == pytest.approx((36.0 if caption is None else 30.5) / 100 * size, abs=4)
+
+
+def test_a_round_buttons_word_is_centred_at_six_o_clock_inside_the_disc():
+    size = 512
+    plain, worded = (render_face("neutral", c, size, shape=ROUND) for c in (None, "neutral"))
+    band = (0, int(size * 0.875), size, size)                         # below both faces: the rim's band
+    assert _ink(plain, band) is None                                  # nothing there without a word
+    left, _top, right, bottom = _ink(worded, band)
+    assert abs((left + right) / 2 - size / 2) <= 8                    # as much to the left as to the right
+    assert bottom < size * 0.985                                      # inside the disc's edge
+    # A longer word reaches further round the rim: up its left side, where a short one leaves it bare.
+    side = (0, int(size * 0.72), int(size * 0.24), size)
+    assert _ink(worded, side) is None
+    assert _ink(render_face("neutral", "sorprendido", size, shape=ROUND), side) is not None
 
 
 def test_a_renamed_emotion_gets_its_name_in_the_round_button_too():
