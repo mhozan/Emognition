@@ -245,3 +245,27 @@ def test_the_reports_say_how_the_faces_were_arranged():
     rows = dict(info_rows(SessionInfo(answer_layout="Circle"), "offset"))
     assert rows["Answer layout"] == "Circle" and list(rows).index("Answer layout") == list(rows).index("Presentation") + 1
     assert "Answer layout" not in dict(info_rows(SessionInfo(), "offset"))     # not known: not claimed
+
+
+# --- keys of the experimenter's own -----------------------------------------------------------
+
+def test_keys_from_the_command_line_are_checked_before_any_window_opens():
+    five = app._parse_emotions(None)
+    usual = app._session_keys(None, five)
+    assert [usual.answers[e].text for e in five] == ["1", "2", "3", "4", "5"] and not usual.remapped
+    keys = app._session_keys(["angry=ctrl+5", " replay = f9 ", "next=ctrl+g"], five)
+    assert keys.answers[Emotion.ANGRY].text == "ctrl+5" and keys.remapped == {Emotion.ANGRY}
+    assert keys.record() == {"replay": ["f9"], "next": ["ctrl+g"]}
+    for pairs, why in ((["angry"], "ACTION=KEY"), (["bored=5"], "Unknown action"), (["angry=shift+5"], "Shift"),
+                       (["happy=2"], "Happy and Scared"), (["angry=ctrl+p"], "pauses")):
+        with pytest.raises(ValueError, match=why):
+            app._session_keys(pairs, five)
+
+
+def test_resuming_a_session_from_before_keys_could_be_set_keeps_the_usual_ones():
+    args = app.build_parser().parse_args(["--participant=P", "--key", "angry=ctrl+5", "--no-key-numbers"])
+    app._apply_saved_settings(args, {"participant": "sub-004"})                # an older log
+    assert args.key is None and args.key_numbers is True
+    args = app.build_parser().parse_args(["--participant=P"])
+    app._apply_saved_settings(args, {"key": ["sad=f4"], "key_numbers": False})
+    assert args.key == ["sad=f4"] and args.key_numbers is False

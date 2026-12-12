@@ -322,7 +322,8 @@ def test_the_emotions_tab_lists_the_eight_with_their_words_and_counts(app, calib
     calib._count_emotions()
     assert (tab.counts[Emotion.HAPPY].text(), tab.counts[Emotion.CALM].text()) == ("2", "1")
     assert tab.counts[Emotion.SAD].text() == "—"
-    assert calib.tabs.tabText(4) == "Emotions" and "Your own names" in calib.emotions_help.toPlainText()
+    assert calib.tabs.tabText(4) == "Emotions && keys"
+    assert "Your own names" in calib.emotions_help.toPlainText() and "Keys" in calib.emotions_help.toPlainText()
 
 
 def test_renaming_an_emotion_is_checked_applied_and_passed_on(app, calib):
@@ -376,3 +377,95 @@ def test_the_monitor_shows_the_experimenters_names_when_the_session_sends_them(a
     m.handle_event({"status": "trial", "index": 2, "total": 2, "emotion": "sad", "sex": "male",
                     "responded": "sad", "correct": True, "rt_ms": 600})       # an older session: no labels
     assert m._lbl_played.text() == "Sad  (M)" and m._lbl_responded.text().startswith("Sad ")
+
+
+# -- keys: Calibration > Emotions & keys, and the setup window ---------------------------------
+
+K, M = QtCore.Qt.Key, QtCore.Qt.KeyboardModifier
+
+
+def test_a_key_is_set_by_pressing_it_checked_and_passed_on(app, calib):
+    tab, heard = calib.emotions, []
+    calib.keys_changed.connect(heard.append)
+    assert set(tab.key_fields) == {*(e.word for e in Emotion), "replay", "next"}
+    assert tab.key_fields["angry"].placeholderText() == "its number"
+    assert (tab.key_fields["replay"].placeholderText(), tab.key_fields["next"].placeholderText()) == (
+        "R", "Space or Enter")
+    assert not tab.reset_keys_btn.isEnabled()
+
+    tab.key_fields["angry"].take(K.Key_5, M.ControlModifier)                # the pad's button, say
+    assert heard == [{"angry": "ctrl+5"}] and tab.key_fields["angry"].text() == "Ctrl+5"
+    assert "Angry answers to Ctrl+5" in tab.status.text() and tab.reset_keys_btn.isEnabled()
+
+    tab.key_fields["sad"].take(K.Key_5, M.ControlModifier)                  # taken already
+    assert "Angry and Sad can't both have the key Ctrl+5" in tab.status.text()
+    assert tab.key_fields["sad"].text() == "" and len(heard) == 1           # nothing changed
+    tab.key_fields["sad"].take(K.Key_P, M.NoModifier)                       # the experimenter's own
+    assert "pauses" in tab.status.text() and tab.keys() == {"angry": "ctrl+5"}
+
+    tab.key_fields["replay"].take(K.Key_F9, M.NoModifier)
+    tab.key_fields["next"].take(K.Key_G, M.ControlModifier)
+    assert heard[-1] == {"angry": "ctrl+5", "replay": "f9", "next": "ctrl+g"}
+    tab.key_fields["angry"].clear_chord()                                   # the small x: its number again
+    assert heard[-1] == {"replay": "f9", "next": "ctrl+g"} and "usual key again" in tab.status.text()
+    tab.reset_keys_btn.click()
+    assert heard[-1] == {} and tab.keys() == {} and not tab.reset_keys_btn.isEnabled()
+    assert all(field.text() == "" for field in tab.key_fields.values())
+
+
+def test_calibration_shows_the_keys_it_is_given_and_ignores_unreadable_ones(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    for given, shown in (({"angry": "ctrl+5", "next": "f10"}, {"angry": "Ctrl+5", "next": "F10"}),
+                         ({"angry": "ctrl+p"}, {})):                        # a hand-edited settings file
+        w = calibration_window.CalibrationWindow(volume=0.6, keys=given)
+        try:
+            assert {a: f.text() for a, f in w.emotions.key_fields.items() if f.text()} == shown
+        finally:
+            w.clip_check.shutdown()
+            w._wait_for_task()
+            w.deleteLater()
+
+
+def test_the_setup_window_keeps_the_keys_and_sends_them_to_the_session(app, window, tmp_path):
+    window.show()
+    window._open_calibration()
+    calib = window._calib
+    try:
+        calib.emotions.key_fields["angry"].take(K.Key_5, M.ControlModifier)
+        calib.emotions.key_fields["replay"].take(K.Key_F9, M.NoModifier)
+    finally:
+        calib.clip_check.shutdown()
+        calib._wait_for_task()
+        calib.close()
+    assert _wait(app, lambda: window._calib is None, 5000)
+    s = window.settings_from_form()
+    assert s.keys == {"angry": "ctrl+5", "replay": "f9"}
+    assert {"--key=angry=ctrl+5", "--key=replay=f9"} <= set(s.to_argv())
+    assert ExperimentSettings.load(str(tmp_path / "settings.json")).keys == s.keys     # saved at once
+    window._open_calibration()                                               # ...and shown again next time
+    try:
+        assert window._calib.emotions.key_fields["angry"].text() == "Ctrl+5"
+    finally:
+        window._calib.clip_check.shutdown()
+        window._calib._wait_for_task()
+        window._calib.close()
+    assert _wait(app, lambda: window._calib is None, 5000)
+
+
+def test_proceed_refuses_two_faces_on_one_key_and_names_them(window):
+    window._on_keys_changed({"happy": "3"})                                 # fine in itself...
+    window._on_proceed()                                                     # ...but Neutral is the third face
+    assert window._proc is None
+    assert "Happy and Neutral would both have the key 3" in window.status.text()
+    for tag in ("sca", "neu"):                                               # with those two unticked
+        window.emotion_boxes[tag].setChecked(False)
+    assert window.settings_from_form().keys == {"happy": "3"}                # (kept either way)
+
+
+def test_reset_keeps_the_keys_and_unreadable_saved_keys_fall_back(window, monkeypatch):
+    window._on_keys_changed({"angry": "ctrl+5"})
+    monkeypatch.setattr(window, "_choose", lambda *a, **k: "Reset")
+    window._reset_settings()
+    assert window.settings_from_form().keys == {"angry": "ctrl+5"}
+    window.apply_settings(ExperimentSettings(keys={"angry": "shift+5"}))     # not a key that works everywhere
+    assert window.settings_from_form().keys == {}

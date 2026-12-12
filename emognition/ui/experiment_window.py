@@ -54,7 +54,8 @@ every N trials, and a "Ready for the next one?" button -- the original's Extra
 button -- that the participant clicks to hear the next clip.
 
 Two response modalities, one shared clock (reset at audio onset):
-  * number keys 1..N  -> pyglet keyboard via psychopy.event
+  * number keys 1..N  -> pyglet keyboard via psychopy.event (or the keys the
+    experimenter chose, shortcuts such as Ctrl+5 included: core/keys.py)
   * clicking a face   -> mouse, faithful to the original GUI
 Both are timed at frame resolution against a clock zeroed at the (precisely
 scheduled) audio onset; we store which modality produced each RT
@@ -92,7 +93,7 @@ only assigned when they actually change.
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -122,6 +123,7 @@ from ..core import (  # noqa: E402
 )
 from ..audio.source import read_audio  # noqa: E402
 from ..core.backgrounds import BackgroundPlan  # noqa: E402
+from ..core.keys import Chord, SessionKeys, held, session_keys  # noqa: E402
 from ..core.layout import AnswerLayout  # noqa: E402
 from ..core.playback import Modality, Playback  # noqa: E402
 from ..core.pacing import BREAK, NEXT, STAR, between_trials, star_slots, stars_earned  # noqa: E402
@@ -202,9 +204,9 @@ _PANEL_OPACITY = 0.45
 _PANEL_RADIUS = 0.03
 _PANEL_PAD = (0.035, 0.022)   # horizontal, vertical padding around a prompt
 
-# The Begin screen: a big, easy target for the participant; Space/Enter for the experimenter.
+# The Begin screen: a big, easy target for the participant; Space/Enter for the
+# experimenter (or the key chosen for Begin / Next: core/keys.py).
 _BEGIN_LABEL = "Begin"
-_BEGIN_KEYS = ("space", "return", "num_enter")
 _BEGIN_SIZE = (0.42, 0.14)
 _BEGIN_FILL = (242, 239, 255)          # rgb255: soft lavender-white
 _BEGIN_FILL_HOVER = (255, 255, 255)
@@ -555,6 +557,7 @@ class TestExperiment:
         av_offset: float = 0.0,
         layout: AnswerLayout | str = AnswerLayout.RING,
         key_numbers: bool = True,
+        keys: SessionKeys | None = None,
     ) -> None:
         self.win = win
         self.mouse = event.Mouse(win=win, visible=True)
@@ -652,14 +655,17 @@ class TestExperiment:
             size, spacing = column_layout(n, button_size)
             ys = [((n - 1) / 2 - i) * spacing for i in range(n)]
             places = [(0.45, y) for y in ys]
-        # Each face shows its key number unless the experimenter switched the
-        # numbers off (the keys work all the same).
+        # The keys (core/keys.py): each face's number, R, Space or Enter -- or
+        # what the experimenter chose instead. A face shows its number unless
+        # the numbers are switched off or its key isn't that number any more
+        # (the keys work all the same).
+        self.keys = keys if keys is not None else session_keys(active)
         self.buttons = [
             EmotionButton(win, emo, number=i + 1, pos=pos, size=size, caption=caption,
-                          shape="round" if ring else "tile", hint=bool(key_numbers))
+                          shape="round" if ring else "tile",
+                          hint=bool(key_numbers) and emo not in self.keys.remapped)
             for i, (emo, pos) in enumerate(zip(active, places))
         ]
-        self.key_map: dict[str, Emotion] = {str(i + 1): emo for i, emo in enumerate(active)}
 
         # Every prompt the session can show, built once (changing TextStim.text
         # rebuilds its pyglet Label; switching between pre-built stims is free),
@@ -933,8 +939,21 @@ class TestExperiment:
         panel.opacity = _OVERLAY_PANEL_OPACITY
         return panel, title_stim, hint_stim
 
+    def _key_presses(self, chords: "Iterable[Chord]", clock: "core.Clock | None" = None,
+                     ) -> "list[tuple[Chord, float]]":
+        """The presses, since last asked, of the keys of *chords* and of P and Escape: (chord, when).
+
+        A chord is the key and which of Ctrl, Alt and Shift were down, so the
+        caller can tell ``5`` from ``ctrl+5``. P and Escape are the
+        experimenter's whatever is held with them: look at ``chord.key``.
+        """
+        names = sorted({chord.key for chord in chords} | {_QUIT_KEY, _PAUSE_KEY})
+        return [(Chord(name, held(modifiers)), when) for name, modifiers, when
+                in event.getKeys(keyList=names, modifiers=True, timeStamped=clock or self.clock)]
+
     def _wait_for_button(self, button: BeginButton, backdrop: "Callable[[], None]") -> None:
-        """Show *button* over *backdrop* until it's clicked or Space/Enter is pressed.
+        """Show *button* over *backdrop* until it's clicked or the Begin / Next key is pressed
+        (Space or Enter, unless the experimenter chose another).
 
         A click counts only if it's pressed *and* released on the button. Escape
         asks before quitting and P pauses (see :meth:`_interrupt`); closing the
@@ -952,18 +971,18 @@ class TestExperiment:
 
         event.clearEvents()
         self.mouse.clickReset()
-        keys = [*_BEGIN_KEYS, _QUIT_KEY, _PAUSE_KEY]
         mouse_was_down = self.mouse.getPressed()[0] == 1
         pressed_inside = False
         while True:
             if self._close_requested:
                 raise ExperimentAborted()
-            pressed = event.getKeys(keyList=keys)
-            if _QUIT_KEY in pressed or _PAUSE_KEY in pressed:
-                self._interrupt("quit" if _QUIT_KEY in pressed else "pause", backdrop=scene)
+            pressed = [chord for chord, _when in self._key_presses(self.keys.next)]
+            names = [chord.key for chord in pressed]
+            if _QUIT_KEY in names or _PAUSE_KEY in names:
+                self._interrupt("quit" if _QUIT_KEY in names else "pause", backdrop=scene)
                 mouse_was_down, pressed_inside = self.mouse.getPressed()[0] == 1, False
                 continue
-            if pressed:
+            if any(chord in self.keys.next for chord in pressed):
                 break
             inside = button.contains(self.mouse)
             button.set_hover(inside)
@@ -1579,16 +1598,15 @@ class TestExperiment:
 
         Faces in *exclude* (wrong picks while retrying) are greyed out and can't
         be chosen, by click or key. *can_replay* (default: replays allowed at
-        all) shows the replay button and accepts R; once a trial's replays are
-        used up, both are gone. P or Escape interrupts (see :meth:`_interrupt`)
-        and raises :class:`_Interrupted`.
+        all) shows the replay button and accepts its key (R, unless the
+        experimenter chose another); once a trial's replays are used up, both
+        are gone. P or Escape interrupts (see :meth:`_interrupt`) and raises
+        :class:`_Interrupted`.
         """
         if can_replay is None:
             can_replay = self.allow_replays
-        keys = [k for k, emotion in self.key_map.items() if emotion not in exclude]
-        keys += [_QUIT_KEY, _PAUSE_KEY]
-        if can_replay:
-            keys.append("r")
+        answers = {chord: emotion for emotion, chord in self.keys.answers.items() if emotion not in exclude}
+        replay = self.keys.replay if can_replay else ()
         # Ring: the answer opens with the pointer at the centre, every face the
         # same distance away. Whether it really started there shows at its first
         # movement: near the centre, or -- a pointer the system didn't move --
@@ -1603,13 +1621,14 @@ class TestExperiment:
         while True:
             if self._close_requested:
                 raise ExperimentAborted()
-            for name, t in event.getKeys(keyList=keys, timeStamped=self.clock):
-                if name in (_QUIT_KEY, _PAUSE_KEY):
-                    self._interrupt("quit" if name == _QUIT_KEY else "pause")
+            for chord, t in self._key_presses([*answers, *replay]):
+                if chord.key in (_QUIT_KEY, _PAUSE_KEY):
+                    self._interrupt("quit" if chord.key == _QUIT_KEY else "pause")
                     raise _Interrupted()
-                if name == "r":
+                if chord in replay:
                     return _REPLAY
-                return _Press(self.key_map[name], t, "key")
+                if chord in answers:          # (the right key with other modifiers held is no answer)
+                    return _Press(answers[chord], t, "key")
             if noted is not None:                 # (the key poll above read the pointer's events)
                 here = self._pointer()
                 if math.hypot(here[0] - noted[0], here[1] - noted[1]) > _POINTER_MOVED:

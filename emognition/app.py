@@ -329,6 +329,10 @@ def _apply_saved_settings(args: argparse.Namespace, saved: dict) -> None:
         args.layout = LEGACY_LAYOUT.value
     if "emotion_name" not in saved:
         args.emotion_name = None
+    if "key" not in saved:
+        args.key = None                 # the usual keys
+    if "key_numbers" not in saved:
+        args.key_numbers = True         # ...and their numbers on the faces
 
 
 def _stimuli_from_paths(paths: list[str], folder: str, videos: list[str] | None = None):
@@ -466,6 +470,7 @@ def _run_session(args: argparse.Namespace) -> int:
     try:
         emotions = _parse_emotions(args.emotions)
         _use_emotion_names(args.emotion_name, emotions, args.caption)
+        keys = _session_keys(args.key, emotions)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -627,6 +632,7 @@ def _run_session(args: argparse.Namespace) -> int:
             av_offset=args.av_offset_ms / 1000.0,
             layout=layout,
             key_numbers=args.key_numbers,
+            keys=keys,
         )
         experiment.on_status = _emit             # "paused" / "resumed" -> the monitor
         # A resumed session tells the monitor what's already done, so its trial
@@ -741,8 +747,11 @@ def _run_session(args: argparse.Namespace) -> int:
         "stimuli_left_out": left_out,
         # The answers on offer, in key order (1..N), under the names the
         # participant and these reports saw; and how the faces were arranged.
-        "answers": [{"key": i, "code": int(e), "emotion": e.word, "name": e.label}
+        "answers": [{"position": i, "key": keys.answers[e].text, "code": int(e), "emotion": e.word,
+                     "name": e.label}
                     for i, e in enumerate(sorted(emotions, key=int), start=1)],
+        "keys": keys.record(),                    # what Replay and Begin / Next answered to
+        "key_numbers": args.key_numbers,
         "answer_layout": layout.value,
         "media": media,
         "av_offset_ms": args.av_offset_ms,
@@ -813,6 +822,23 @@ def _parse_emotions(spec: str | None):
             + ", ".join(e.word for e in EMOTIONS_IN_ORDER) + "), or all."
         )
     return chosen or list(ORIGINAL_EMOTIONS)
+
+
+def _session_keys(pairs: "list[str] | None", emotions):
+    """The session's keys (core/keys.py), with the experimenter's own (``--key angry=ctrl+5``).
+
+    Raises ValueError -- before any window opens -- for a pair that can't be
+    read, a key that is reserved, or two actions that would share one.
+    """
+    from .core.keys import session_keys
+
+    chosen: dict[str, str] = {}
+    for pair in pairs or []:
+        action, sep, chord = str(pair).partition("=")
+        if not sep or not action.strip():
+            raise ValueError(f"--key wants ACTION=KEY (e.g. angry=ctrl+5, replay=f9), not {pair!r}.")
+        chosen[action.strip()] = chord
+    return session_keys(emotions, chosen)
 
 
 def _use_emotion_names(pairs: "list[str] | None", emotions, caption: str) -> None:
@@ -1046,6 +1072,11 @@ def build_parser() -> argparse.ArgumentParser:
                         help="the answer faces: ring (default: on a circle, the pointer put at "
                              "its centre when the answer opens, so every face is equally far) "
                              "or column (the original's column on the right)")
+    parser.add_argument("--key", action="append", default=None, metavar="ACTION=KEY",
+                        help="give an action its own key or shortcut, e.g. angry=ctrl+5, replay=f9, "
+                             "next=f10 (repeat for more; ACTION is an emotion, replay or next). "
+                             "It replaces the usual key: an emotion's number among the faces shown, "
+                             "R, Space or Enter. P and Esc can't be given away")
     parser.add_argument("--key-numbers", action=argparse.BooleanOptionalAction, default=True,
                         help="show each face's answer key on it: a number beside a square face, "
                              "a badge on a round one (default: on; the keys work either way)")

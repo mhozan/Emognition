@@ -176,6 +176,10 @@ class ExperimentSettings:
     # Show each face's answer key on it (a number beside a square face, a badge
     # on a round one). The keys work either way.
     key_numbers: bool = True
+    # The experimenter's own keys, by action -- an emotion's word, "replay" or
+    # "next" -- as chords ({"angry": "ctrl+5"}); only the ones set (Calibration >
+    # Emotions & keys; see core/keys.py). The rest keep the usual keys.
+    keys: dict[str, str] = field(default_factory=dict)
     mode: str = "test"           # "test" | "passive" | "active"
     # Participant-window background (MATLAB: "Pictures Directory", "Pics Interval",
     # "Shuffle images randomly"): "default" (the calm gradient) | "none" | a picture
@@ -250,6 +254,8 @@ class ExperimentSettings:
             argv += ["--layout", self.layout]
         if not self.key_numbers:
             argv.append("--no-key-numbers")
+        for action, chord in sorted(self.keys.items()):
+            argv.append(f"--key={action}={chord}")
         if self.mode != "test":
             argv += ["--mode", self.mode]
         if self.background_spec != SPEC_DEFAULT:

@@ -78,6 +78,7 @@ from ..core.backgrounds import (
     resolve_background,
 )
 from ..core.emotions import TAG_TO_EMOTION, Emotion, clean_emotion_names, set_emotion_names
+from ..core.keys import clean_keys, session_keys
 from ..core.modes import SessionMode
 from ..io.autosave import clear_session, find_interrupted, read_session_log
 from ..io.lines import LineBuffer
@@ -279,7 +280,7 @@ _TIPS = {
         "1..N. The confusion matrix, chance level (1/N) and kappa depend on this set. Calm, "
         "Disgusted and Surprised are ticked for you when you choose a folder that has such clips "
         "(RAVDESS has all eight); the original five stay as you set them. Calibration... > "
-        "Emotions renames them."),
+        "Emotions & keys renames them and sets their keys."),
     "shuffle": (
         "Random presentation order, reproducible from the seed recorded in every report. "
         "Unticked: folder order."),
@@ -338,7 +339,8 @@ _TIPS = {
         "CREMA-D."),
     "key_numbers": (
         "Show each face's answer key on it: a number beside a square face, a small badge on a "
-        "round one. Untick for faces without numbers; the keys work either way."),
+        "round one. Untick for faces without numbers; the keys work either way. A face whose "
+        "key you changed (Calibration... > Emotions & keys) shows no number."),
     "import_db": (
         "Bring in a downloaded database (RAVDESS, CREMA-D): opens Calibration and its Import "
         "database... dialog. The download is copied under Emognition's names (it is never "
@@ -369,8 +371,9 @@ _TIPS = {
     "reset": (
         "Put every session option back to its default: Test with the folder's emotions (the "
         "original five, plus calm, disgusted and surprised if it has them), shuffled, no replays, "
-        "full screen, faces in a circle, no captions, the calm gradient, no pacing, sound and "
-        "picture. The folders, the experimenter, the Volume and your names for the emotions stay."),
+        "full screen, faces in a circle with their key numbers, no captions, the calm gradient, "
+        "no pacing, sound and picture. The folders, the experimenter, the Volume and your names "
+        "and keys for the emotions stay."),
     "proceed": "Save these settings and start the session in its own window.",
 }
 
@@ -433,7 +436,8 @@ class ConfigWindow(QWidget):
         self._count_line = ""                   # what the folder holds, in words
         self._by_emotion: dict[Emotion, int] = {}    # ...and how many of each emotion
         self._emotions_folder: str | None = None     # the folder the extra emotions were last ticked for
-        self._emotion_names: dict[str, str] = {}     # the experimenter's names (Calibration > Emotions)
+        self._emotion_names: dict[str, str] = {}     # the experimenter's names (Calibration > Emotions & keys)
+        self._keys: dict[str, str] = {}              # ...and their own keys (action -> chord, core/keys.py)
         self._av_offset_ms = 0.0                # set on the command line only; kept as saved
         self.setWindowTitle("Emognition - Setup")
         self.setStyleSheet(_STYLE)
@@ -863,8 +867,20 @@ class ConfigWindow(QWidget):
             box.setText(TAG_TO_EMOTION[tag].label)
 
     def _on_emotion_names_changed(self, names: dict) -> None:
-        """Calibration > Emotions renamed something."""
+        """Calibration > Emotions & keys renamed something."""
         self._apply_emotion_names(names)
+        self._save_settings()
+
+    def _apply_keys(self, keys: dict) -> None:
+        """Keep the experimenter's keys for the next session (unreadable saved ones: the usual keys)."""
+        try:
+            self._keys = clean_keys(keys)
+        except ValueError:
+            self._keys = {}
+
+    def _on_keys_changed(self, keys: dict) -> None:
+        """Calibration > Emotions & keys set a key."""
+        self._apply_keys(keys)
         self._save_settings()
 
     def _modality_value(self) -> str:
@@ -1162,6 +1178,7 @@ class ConfigWindow(QWidget):
             emotion_names=dict(self._emotion_names),
             layout=self.faces.currentData() or DEFAULT_LAYOUT,
             key_numbers=self.key_numbers.isChecked(),
+            keys=dict(self._keys),
             mode=self._mode_value(),
             background=self._background_value(),
             slideshow=self.slideshow.isChecked(),
@@ -1188,6 +1205,7 @@ class ConfigWindow(QWidget):
         self.amp_visualizer.setChecked(s.amp_visualizer)
         self.volume.setValue(s.volume)
         self._apply_emotion_names(s.emotion_names)
+        self._apply_keys(s.keys)
         for tag, box in self.emotion_boxes.items():
             box.setChecked(tag in s.emotions)
         self.faces.setCurrentIndex(max(0, self.faces.findData(s.layout)))
@@ -1233,7 +1251,7 @@ class ConfigWindow(QWidget):
             "shuffled, no replays, full screen, faces in a circle, no captions, the calm "
             "gradient, no pacing, sound and picture.",
             "Kept: the stimulus and save folders, the experimenter, the Volume (your SPL "
-            "calibration depends on it) and your names for the emotions.",
+            "calibration depends on it) and your names and keys for the emotions.",
             ["Reset", "Cancel"],
         )
         if choice != "Reset":
@@ -1241,7 +1259,8 @@ class ConfigWindow(QWidget):
         self.apply_settings(replace(
             ExperimentSettings(), experimenter=self.experimenter.text(),
             audio_dir=self.audio_dir.text(), save_dir=self.save_dir.text(),
-            volume=self.volume.value(), emotion_names=dict(self._emotion_names)))
+            volume=self.volume.value(), emotion_names=dict(self._emotion_names),
+            keys=dict(self._keys)))
         self._emotions_folder = None            # the defaults include the folder's extra emotions
         self._on_stimulus_dir_changed()
         self._fill_next_id()
@@ -1256,6 +1275,11 @@ class ConfigWindow(QWidget):
         settings = self.settings_from_form()
         if not settings.emotions:
             self._say("Select at least one emotion.", "#c62828")
+            return
+        try:   # the keys of this session: two faces can't share one (the session checks it too)
+            session_keys([TAG_TO_EMOTION[tag] for tag in settings.emotions], settings.keys)
+        except ValueError as exc:
+            self._say(str(exc), "#c62828")
             return
         self._on_stimulus_dir_changed()         # the folder may have changed since it was counted
         if not self._n_stimuli:
@@ -1457,9 +1481,10 @@ class ConfigWindow(QWidget):
         folder = self.audio_dir.text().strip() or None
         self._calib = CalibrationWindow(folder=folder, volume=self.volume.value(),
                                         session_folder=folder or _bundled_audio_dir(),
-                                        emotion_names=dict(self._emotion_names))
+                                        emotion_names=dict(self._emotion_names), keys=dict(self._keys))
         self._calib.use_for_sessions.connect(self._on_session_folder_chosen)
         self._calib.emotion_names_changed.connect(self._on_emotion_names_changed)
+        self._calib.keys_changed.connect(self._on_keys_changed)
         # Delete on close so 'destroyed' fires and the setup window comes back.
         self._calib.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self._calib.destroyed.connect(self._on_calibration_closed)

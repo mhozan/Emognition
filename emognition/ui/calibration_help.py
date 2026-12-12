@@ -189,6 +189,18 @@ TIPS: dict[str, str] = {
         "Your word for this emotion: shown under its face (Caption: English), in the feedback "
         "prompts and in every report. Leave it empty for the built-in name."),
     "emotion_face": "The face as the participant sees it with English captions.",
+    "emotion_key": (
+        "The key that answers with this emotion. Empty: its number among the faces shown (1, 2, "
+        "...), as always. Click the field and press a key, a shortcut such as Ctrl+5, or the "
+        "button of a response pad; \u00d7 puts the number back. Your key replaces the number, "
+        "and the face then shows none."),
+    "replay_key": (
+        "The key that replays the clip, when replays are allowed. Empty: R. Click and press a "
+        "key to change it; it then replaces R."),
+    "next_key": (
+        "The key that presses Begin, Next and Continue. Empty: Space or Enter. Click and press a "
+        "key to change it; it then replaces them (the buttons can always be clicked)."),
+    "reset_keys": "Every key back to the usual one: the faces' numbers, R, Space or Enter.",
     "emotion_code": "The number every report uses for this emotion. It never changes.",
     "emotion_words": (
         "How file names say this emotion: its word (emotion-...), its three-letter tag "
@@ -359,6 +371,33 @@ on offer with the names in force (<code>answers</code>).</p>
 <p>A name can have {_MAX_NAME} characters; two emotions can't share one; and the
 caption type has Latin, Greek and Cyrillic letters. Names are saved with the
 setup window's settings.</p>
+
+<h3>Keys</h3>
+<p>A participant answers by clicking a face or pressing its key: its number
+among the faces shown, 1 to N. <b>Replay</b> is R, and <b>Begin / Next</b> is
+Space or Enter. To give any of them another key &mdash; for a response pad, whose
+buttons send whatever keys it was programmed with &mdash; click its <b>Key</b>
+field and press the key, the shortcut (Ctrl+5) or the pad's button.</p>
+<ul>
+<li>Your key <b>replaces</b> the usual one: an emotion given Ctrl+5 no longer
+answers to its number, and its face shows no number. The others keep theirs.</li>
+<li>A key is the key <i>and</i> what is held with it: 5 and Ctrl+5 are different
+keys. Num Lock and Caps Lock don't matter.</li>
+<li><b>P</b>, <b>Esc</b>, <b>Y</b> and <b>N</b> are yours (pause, quit and its
+question) and can't be given away.</li>
+<li>Only keys that arrive the same on every system are taken: letters, digits,
+F1&ndash;F12, the arrows, Space, Enter and the numeric keypad (with Num Lock on),
+alone or with Ctrl or Alt; Shift only with letters and function keys. Ctrl+Alt
+together and Alt with a function key belong to the desktop.</li>
+<li>Two actions can't share a key. If your key for one emotion is another
+face's number in a session (your 3 for Happy while Neutral is the third face),
+the setup window says so when you click Proceed.</li>
+<li>Set the keys with the keyboard on an English layout, and keep it there for
+the sessions: under another layout the keys have other names.</li>
+</ul>
+<p>The session's <code>.json</code> records each answer's key and what Replay
+and Begin / Next answered to; the per-trial CSV says whether each answer was a
+key or a click (<code>answered_with</code>).</p>
 
 <h3>Emotions other databases have</h3>
 <p>These eight cover RAVDESS, CREMA-D, SAVEE, eNTERFACE'05, JAVMEPS and TESS

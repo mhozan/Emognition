@@ -24,12 +24,13 @@ One stimulus folder, chosen at the top, for five tabs:
 * **SPL tone** -- a 1 kHz tone at the folder's average level for setting the
   presentation level on a sound level meter, played by a separate process at the
   session's Volume (audio never touches this Qt process).
-* **Emotions** -- the eight emotions, their codes and file-name words, and the
-  experimenter's own names for them. (ui/emotions_tab.py)
+* **Emotions & keys** -- the eight emotions, their codes and file-name words,
+  the experimenter's own names for them, and the keys that answer (shortcuts
+  for a response pad included). (ui/emotions_tab.py)
 
-Two things decided here go back to the setup window, by signal: a folder to
+Three things decided here go back to the setup window, by signal: a folder to
 **use for sessions** (the calibrated copies, an imported database, any folder
-browsed to) and the emotions' names. Run on its own, the window writes them to
+browsed to), the emotions' names, and the keys. Run on its own, the window writes them to
 the saved settings instead.
 
 Every tab explains its methods in a "How it works" panel (ui/calibration_help.py)
@@ -233,19 +234,23 @@ class CalibrationWindow(QWidget):
     Stimulus folder; default: the bundled clips) and *volume* the session Volume
     the SPL tone must play at (the setup window's; default 0.8).
     *session_folder* is the folder sessions use now (default: *folder*), so the
-    window can tell when it is looking at another one, and *emotion_names* the
-    experimenter's names for emotions (emotion word -> name).
+    window can tell when it is looking at another one; *emotion_names* the
+    experimenter's names for emotions (emotion word -> name) and *keys* their
+    own keys (action -> chord, core/keys.py).
 
     Signals: :attr:`use_for_sessions` (a folder path) when the experimenter
-    chooses a folder for the sessions, and :attr:`emotion_names_changed` (emotion
-    word -> name) when an emotion is renamed. The caller keeps the settings.
+    chooses a folder for the sessions, :attr:`emotion_names_changed` (emotion
+    word -> name) when an emotion is renamed, and :attr:`keys_changed` (action ->
+    chord) when a key is set. The caller keeps the settings.
     """
 
     use_for_sessions = pyqtSignal(str)
     emotion_names_changed = pyqtSignal(dict)
+    keys_changed = pyqtSignal(dict)
 
     def __init__(self, folder: str | None = None, volume: float | None = None, *,
-                 session_folder: str | None = None, emotion_names: dict | None = None) -> None:
+                 session_folder: str | None = None, emotion_names: dict | None = None,
+                 keys: dict | None = None) -> None:
         super().__init__()
         self.setWindowTitle("Emognition - Calibration")
         self.setStyleSheet(_STYLE)
@@ -256,6 +261,7 @@ class CalibrationWindow(QWidget):
             set_emotion_names(emotion_names)
         except ValueError:
             set_emotion_names(None)
+        self._keys = dict(keys or {})                      # shown, and set, in the Emotions & keys tab
         self._tone_proc: QProcess | None = None
         self._tone_stopping = False
         self._pool = QThreadPool(self)
@@ -302,7 +308,7 @@ class CalibrationWindow(QWidget):
         self.tabs.addTab(self._clips_tab(), "Clip check")
         self.tabs.addTab(self._loudness_tab(), "Loudness && trim")
         self.tabs.addTab(self._tone_tab(), "SPL tone")
-        self.tabs.addTab(self._emotions_tab(), "Emotions")
+        self.tabs.addTab(self._emotions_tab(), "Emotions && keys")
         self.tabs.currentChanged.connect(lambda _index: self._refresh_tab())
         layout = QVBoxLayout(self)
         layout.addLayout(top)
@@ -863,8 +869,9 @@ class CalibrationWindow(QWidget):
     # -- Emotions ---------------------------------------------------------
 
     def _emotions_tab(self) -> QWidget:
-        self.emotions = EmotionsTab()
+        self.emotions = EmotionsTab(keys=self._keys)
         self.emotions.names_changed.connect(self._on_emotion_names_changed)
+        self.emotions.keys_changed.connect(self.keys_changed)
         outer, self.emotions_help = self._with_help(self.emotions, emotions_help())
         return outer
 
@@ -1001,11 +1008,13 @@ def run_calibration_ui() -> int:
 
     app = apply_theme(QApplication.instance() or QApplication(sys.argv[:1]))
     folder, volume = _saved_folder_and_volume()
+    saved = _saved_settings()
     window = CalibrationWindow(folder=folder, volume=volume, session_folder=folder,
-                               emotion_names=_saved_settings().emotion_names)
+                               emotion_names=saved.emotion_names, keys=saved.keys)
     # No setup window to tell: what is decided here goes straight to the saved settings.
     window.use_for_sessions.connect(lambda chosen: _save_setting(audio_dir=_stimulus_setting(chosen)))
     window.emotion_names_changed.connect(lambda names: _save_setting(emotion_names=dict(names)))
+    window.keys_changed.connect(lambda keys: _save_setting(keys=dict(keys)))
     window.show()
     return app.exec()
 

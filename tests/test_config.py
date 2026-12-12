@@ -199,3 +199,11 @@ def test_key_numbers_show_unless_switched_off():
     assert "--no-key-numbers" not in ExperimentSettings().to_argv()
     hidden = ExperimentSettings(key_numbers=False)
     assert "--no-key-numbers" in hidden.to_argv() and not _parse(hidden).key_numbers
+
+
+def test_the_experimenters_keys_reach_the_command_line(tmp_path):
+    s = ExperimentSettings(keys={"angry": "ctrl+5", "replay": "f9", "next": "ctrl+g"})
+    assert _parse(s).key == ["angry=ctrl+5", "next=ctrl+g", "replay=f9"]
+    assert _parse(ExperimentSettings()).key is None and "--key" not in " ".join(ExperimentSettings().to_argv())
+    path = s.save(str(tmp_path / "settings.json"))
+    assert ExperimentSettings.load(path).keys == s.keys
