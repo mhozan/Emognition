@@ -108,44 +108,57 @@ def test_each_adjustment_has_its_tick_and_the_padding_can_be_changed(app, calib,
         return calib._plan
 
     calib.folder.setText(str(two_clips))
-    assert all(box.isChecked() for box in (calib.equalise, calib.trim_before, calib.trim_after))   # all on to begin with
-    calib.trim_before.setChecked(False)
-    calib.trim_after.setChecked(False)
+    ticks = (calib.equalise, calib.silence_before, calib.silence_after)
+    assert all(box.isChecked() for box in ticks)                            # all on to begin with
+    calib.silence_before.setChecked(False)
+    calib.silence_after.setChecked(False)
     assert not (calib.pad_before.isEnabled() or calib.pad_after.isEnabled())   # nothing to keep a margin of
     assert calib._plan_for is None                                          # the preview is out of date
     plan = preview()
-    assert not plan.trim and plan.normalize and "nothing trimmed" in calib.loud_status.text()
+    assert not plan.trim and plan.normalize and "silences left as they are" in calib.loud_status.text()
     calib._apply_loudness()
     assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files"))
     for clip in plan.clips:                                                # full length kept
         assert sf.info(str(tmp_path / "in_calibrated" / clip.filename)).duration == pytest.approx(clip.orig_duration)
 
     # The level and the silence after the speech only: every clip keeps its start as recorded.
-    calib.trim_after.setChecked(True)
+    # 300 ms is more than either clip has after its last word (about 250 and 230 ms): both are
+    # padded up to it -- the other side of trimming.
+    calib.silence_after.setChecked(True)
     calib.pad_after.setValue(300)
-    assert calib.pad_after.isEnabled() and not calib.pad_before.isEnabled()   # each trim has its own margin
+    assert calib.pad_after.isEnabled() and not calib.pad_before.isEnabled()   # each side has its own margin
     plan = preview()
     assert (plan.trim_start, plan.trim_end, plan.normalize) == (False, True, True)
-    assert plan.pad_after_s == pytest.approx(0.3) and "after the speech" in calib.loud_status.text()
-    assert all(clip.lead_trim_s == 0.0 for clip in plan.clips)
+    assert plan.pad_after_s == pytest.approx(0.3)
+    assert f"up to {plan.max_added_ms:.0f} ms of silence added after the speech" in calib.loud_status.text()
+    for clip in plan.clips:
+        assert (clip.lead_trim_s, clip.lead_pad_s, clip.tail_trim_s) == (0.0, 0.0, 0.0)
+        tail = clip.orig_duration - clip.offset_s
+        assert clip.tail_pad_s == pytest.approx(0.3 - tail, abs=1e-4) and clip.tail_pad_s > 0
     calib._apply_loudness()
     assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files"))
     record = json.load(open(tmp_path / "in_calibrated" / "calibration.json", encoding="utf-8"))
     assert (record["trimmed_start"], record["trimmed_end"], record["normalized"]) == (False, True, True)
+    for clip in plan.clips:                                                # each file is longer by what it was given
+        written = sf.info(str(tmp_path / "in_calibrated" / clip.filename)).duration
+        assert written == pytest.approx(clip.orig_duration + clip.tail_pad_s, abs=1e-4)
 
-    # Both trims, each with its own margin: 40 ms before the speech, 300 ms after it.
-    calib.trim_before.setChecked(True)
+    # Both silences, each with its own margin: 40 ms before the speech (less than the clips
+    # have: trimmed), 300 ms after it (more than they have: padded).
+    calib.silence_before.setChecked(True)
     calib.pad_before.setValue(40)
     plan = preview()
     assert (plan.pad_s, plan.pad_after_s) == (pytest.approx(0.04), pytest.approx(0.3))
-    for clip in plan.clips:                    # (silence is never added: a shorter one is kept as it is)
-        assert clip.lead_trim_s == pytest.approx(max(0.0, clip.onset_s - 0.04), abs=1e-6)
-        assert clip.tail_trim_s == pytest.approx(max(0.0, clip.orig_duration - clip.offset_s - 0.3), abs=1e-6)
-    assert any(clip.lead_trim_s > 0 for clip in plan.clips)
-    calib.trim_before.setChecked(False)
+    for clip in plan.clips:
+        assert clip.lead_trim_s == pytest.approx(clip.onset_s - 0.04, abs=1e-6) and clip.lead_trim_s > 0
+        assert (clip.lead_after_s, clip.tail_after_s) == (pytest.approx(0.04, abs=1e-4), pytest.approx(0.3, abs=1e-4))
+    assert (f"up to {plan.max_trim_ms:.0f} ms of silence trimmed and up to {plan.max_added_ms:.0f} ms added per clip"
+            in calib.loud_status.text())
+    assert "padded up to it" in calib.loud_help.toPlainText()               # the help says so of this folder
+    calib.silence_before.setChecked(False)
 
-    # Only the trimming: the levels are left exactly as they are.
-    calib.trim_before.setChecked(True)
+    # Only the silences: the levels are left exactly as they are.
+    calib.silence_before.setChecked(True)
     calib.equalise.setChecked(False)
     assert not calib.method.isEnabled()
     plan = preview()
@@ -153,8 +166,8 @@ def test_each_adjustment_has_its_tick_and_the_padding_can_be_changed(app, calib,
     assert "levels left as they are" in calib.loud_status.text()
 
     # Nothing ticked: there is nothing to apply, and Apply says so.
-    calib.trim_before.setChecked(False)
-    calib.trim_after.setChecked(False)
+    calib.silence_before.setChecked(False)
+    calib.silence_after.setChecked(False)
     plan = preview()
     assert "nothing to apply" in calib.loud_status.text()
     calib._apply_loudness()
@@ -180,11 +193,11 @@ def test_the_loudness_tab_holds_still_as_its_adjustments_are_ticked(app, calib, 
 
     opened = settled()
     calib.loud_help.verticalScrollBar().setValue(120)             # the experimenter is reading further down
-    for box in (calib.equalise, calib.trim_before, calib.trim_after):
+    for box in (calib.equalise, calib.silence_before, calib.silence_after):
         box.setChecked(False)
         assert settled() == opened, box.text()
     assert "nothing to apply" in calib.loud_status.text()          # (the longest message it has)
-    for box in (calib.equalise, calib.trim_before, calib.trim_after):
+    for box in (calib.equalise, calib.silence_before, calib.silence_after):
         box.setChecked(True)
         assert settled() == opened, box.text()
     assert calib.loud_help.verticalScrollBar().value() == 120      # ...and still is
@@ -196,7 +209,7 @@ def test_a_preview_overtaken_by_a_change_is_neither_shown_nor_applied(app, calib
     calib.folder.setText(str(two_clips))
     calib._preview_loudness()
     assert calib._busy is not None
-    calib.trim_before.setChecked(False)                 # ...while it runs
+    calib.silence_before.setChecked(False)                 # ...while it runs
     calib.equalise.setChecked(False)
     assert _wait(app, lambda: calib._busy is None and calib._plan is not None
                  and calib._plan_for == calib._loudness_key())
@@ -231,6 +244,39 @@ def test_a_video_is_calibrated_through_its_sound_and_copied(app, calib, tmp_path
     assert _wait(app, lambda: calib.loud_status.text().startswith("Wrote 2 files and copied 1 video to"))
     out = tmp_path / "av_calibrated"
     assert (out / "x_hap_f.wav").exists() and (out / "x_hap_f.mkv").read_bytes() == (folder / "x_hap_f.mkv").read_bytes()
+
+
+def test_the_row_sets_the_silence_and_a_video_that_cannot_be_padded_says_so(app, calib, tmp_path):
+    """Set silence ... to: a sound file cut close to its word is padded; one with a video isn't, and says so."""
+    import soundfile as sf
+    from emognition.video.synth import grey_frames, write_clip
+    from PyQt6.QtWidgets import QLabel
+
+    assert (calib.silence_before.text(), calib.silence_after.text()) == ("before the speech to", "after it to")
+    assert any(label.text() == "Set silence" for label in calib.findChildren(QLabel))
+    for tip in (calib.silence_before.toolTip(), calib.silence_after.toolTip()):
+        assert "cut down to it" in tip and "padded up to it" in tip
+
+    folder = tmp_path / "close"
+    folder.mkdir()
+    rate = 48000
+    t = np.arange(int(0.4 * rate)) / rate
+    close = np.concatenate([np.zeros(int(0.02 * rate)), 0.05 * np.sin(2 * np.pi * 220 * t), np.zeros(int(0.03 * rate))])
+    sf.write(folder / "a_sad_m.wav", close, rate, subtype="PCM_16")                   # a sound file alone
+    write_clip(str(folder / "x_hap_f.mkv"), grey_frames(int(round(close.size / rate * 25))), 25, audio=close)
+    calib.folder.setText(str(folder))
+    calib._preview_loudness()
+    assert _wait(app, lambda: calib._busy is None and calib._plan is not None)
+    plan = calib._plan
+    alone, video = plan.clips
+    assert alone.added_ms > 100 and video.added_ms == 0.0
+    status = calib.loud_status.text()
+    assert f"up to {plan.max_added_ms:.0f} ms of silence added per clip" in status
+    assert "1 with a video not padded (see Note)" in status
+    notes = [calib.loud_table.item(row, calib.loud_table.columnCount() - 1).text() for row in range(2)]
+    assert notes[0] == "" and notes[1].startswith("Not padded (it has a video): ")
+    said = calib.loud_help.toPlainText()
+    assert "1 clip with less is padded up to it" in said and "except 1 with a video" in said
 
 
 def test_a_pair_out_of_step_is_shown_and_never_written(app, calib, tmp_path):

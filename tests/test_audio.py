@@ -90,6 +90,45 @@ def test_trim_samples_lengths():
     assert len(trimmed) == pytest.approx(int(0.30 * RATE), abs=2)
 
 
+# -- trimming and padding: two sides of one coin --------------------------
+
+def test_a_margin_is_where_the_clip_begins_inside_the_recording_or_outside_it():
+    """One range does both: it starts inside the recording (trim) or before its first sample (pad)."""
+    from emognition.audio.endpoints import silence_bounds, trim_bounds
+
+    rate = n = 1000                                     # one second, a sample per millisecond
+    assert silence_bounds(n, rate, 0.3, 0.7, 0.1) == (200, 800)             # silence to spare: cut
+    assert silence_bounds(n, rate, 0.02, 0.97, 0.1) == (-80, 1070)          # 20 and 30 ms: 80 and 70 to add
+    assert silence_bounds(n, rate, 0.02, 0.7, 0.1) == (-80, 800)            # one of each
+    # Each side is its own choice, with its own margin.
+    assert silence_bounds(n, rate, 0.02, 0.97, 0.1, start=False) == (0, 1070)
+    assert silence_bounds(n, rate, 0.02, 0.97, 0.1, end=False) == (-80, 1000)
+    assert silence_bounds(n, rate, 0.02, 0.97, 0.05, pad_end_s=0.2) == (-30, 1170)
+    assert silence_bounds(n, rate, 0.3, 0.7, 0.1, start=False, end=False) == (0, n)
+    # Trimming alone (a stimulus with a picture) stays inside the recording...
+    assert silence_bounds(n, rate, 0.02, 0.97, 0.1, pad=False) == (0, 1000)
+    assert silence_bounds(n, rate, 0.3, 0.97, 0.1, pad=False) == (200, 1000)
+    # ...which is all trim_bounds ever did.
+    for onset, offset in ((0.3, 0.7), (0.02, 0.97), (0.0, 1.0)):
+        assert trim_bounds(n, rate, onset, offset, 0.1) == silence_bounds(n, rate, onset, offset, 0.1, pad=False)
+    assert silence_bounds(n, rate, 0.7, 0.3, -0.5) == (0, n)                # nonsense in: everything, as recorded
+
+
+def test_take_fills_what_lies_outside_the_recording_with_silence():
+    from emognition.audio.endpoints import take
+
+    mono = np.arange(1, 6, dtype=np.float32)
+    assert take(mono, 1, 4).tolist() == [2, 3, 4]                           # inside: a plain cut
+    padded = take(mono, -2, 7)
+    assert padded.tolist() == [0, 0, 1, 2, 3, 4, 5, 0, 0] and padded.dtype == np.float32
+    assert take(mono, -3, 2).tolist() == [0, 0, 0, 1, 2]                    # padded before, cut after
+    stereo = np.full((4, 2), 7, dtype=np.int16)
+    padded = take(stereo, -1, 6)
+    assert padded.shape == (7, 2) and padded.dtype == np.int16              # its own channels and type
+    assert not padded[0].any() and not padded[5:].any() and np.array_equal(padded[1:5], stereo)
+    assert mono.tolist() == [1, 2, 3, 4, 5]                                 # the recording is not touched
+
+
 # -- batch plan + apply on the real bundled clips --------------------------
 
 def test_plan_and_apply_on_bundled_clips(tmp_path):
@@ -304,6 +343,128 @@ def test_trimming_either_end_is_what_trim_always_meant(tmp_path):
     assert (one.trim_start, one.trim_end) == (False, True)
 
 
+# --- a silence is set: trimmed where longer, padded where shorter ---------------------------
+
+def _calibrate_one(tmp_path, lead, tail, **choices):
+    """Calibrate a tone with *lead* and *tail* seconds of silence; (plan, its clip, written, original, record)."""
+    import json
+
+    import soundfile as sf
+
+    from emognition.audio.preprocess import SIDECAR_NAME
+
+    (tmp_path / "in").mkdir(exist_ok=True)
+    src = _tone_file(tmp_path / "in" / "s_hap_f.wav", lead=lead, tail=tail)
+    plan = plan_batch([src], str(tmp_path / "out"), method=NormalizationMethod.RMS, target_db=-26.0, **choices)
+    (out,) = apply_plan(plan)
+    written, _rate = sf.read(out)
+    original, _rate = sf.read(src)
+    record = json.load(open(tmp_path / "out" / SIDECAR_NAME, encoding="utf-8"))
+    return plan, plan.clips[0], written, original, record
+
+
+def test_a_silence_shorter_than_its_margin_is_padded_up_to_it(tmp_path):
+    """A recording cut close to the word gets the margin its neighbours are trimmed to."""
+    plan, clip, written, original, record = _calibrate_one(tmp_path, lead=0.03, tail=0.02)
+    rate = clip.rate
+    assert (clip.lead_trim_s, clip.tail_trim_s) == (0.0, 0.0)               # nothing to cut...
+    assert clip.lead_pad_s == pytest.approx(0.1 - clip.onset_s) and clip.lead_pad_s > 0.05      # ...silence to add
+    assert clip.tail_pad_s == pytest.approx(0.1 - (clip.orig_duration - clip.offset_s)) and clip.tail_pad_s > 0.05
+    assert (clip.lead_after_s, clip.tail_after_s) == (pytest.approx(0.1), pytest.approx(0.1))
+    assert clip.new_duration == pytest.approx(clip.orig_duration + clip.lead_pad_s + clip.tail_pad_s, abs=1e-4)
+    assert (clip.added_ms, plan.max_added_ms, plan.max_trim_ms) == (pytest.approx(clip.new_duration * 1000
+                                                                                  - clip.orig_duration * 1000, abs=0.1),
+                                                                    clip.added_ms, 0.0)
+
+    lead, tail = int(round(clip.lead_pad_s * rate)), int(round(clip.tail_pad_s * rate))
+    assert len(written) == lead + len(original) + tail
+    assert not written[:lead].any() and not written[lead + len(original):].any()          # digital silence
+    gain = 10 ** (plan.gain_applied_db(clip) / 20.0)                        # between them: the recording itself
+    assert np.allclose(written[lead:lead + len(original)], original * gain, atol=2e-4)
+    # The speech is now exactly its margin from each edge of the file...
+    onset, offset = detect_endpoints(written, rate)
+    assert onset == pytest.approx(0.1, abs=1e-3) and len(written) / rate - offset == pytest.approx(0.1, abs=1e-3)
+    # ...and the level is the target's, measured on the clip as written (silence lowers an RMS).
+    assert abs(measure(written, rate, NormalizationMethod.RMS) - (-26.0)) < 0.1
+
+    entry = record["clips"][0]
+    assert record["padded"] is True and record["trimmed"] is True
+    assert (entry["lead_trim_s"], entry["tail_trim_s"]) == (0.0, 0.0)
+    assert entry["lead_pad_s"] == pytest.approx(clip.lead_pad_s, abs=1e-4)
+    assert entry["tail_pad_s"] == pytest.approx(clip.tail_pad_s, abs=1e-4)
+    assert entry["duration_s"] == pytest.approx(len(written) / rate, abs=1e-6)
+
+
+def test_one_clip_can_be_trimmed_at_one_end_and_padded_at_the_other(tmp_path):
+    plan, clip, written, original, record = _calibrate_one(tmp_path, lead=0.4, tail=0.02)
+    assert clip.lead_trim_s > 0.25 and clip.lead_pad_s == 0.0
+    assert clip.tail_trim_s == 0.0 and clip.tail_pad_s > 0.05
+    onset, offset = detect_endpoints(written, clip.rate)
+    assert onset == pytest.approx(0.1, abs=1e-3)
+    assert len(written) / clip.rate - offset == pytest.approx(0.1, abs=1e-3)
+    entry = record["clips"][0]
+    assert entry["lead_trim_s"] > 0.25 and entry["lead_pad_s"] == 0.0 and entry["tail_pad_s"] > 0.05
+
+
+def test_a_side_that_is_not_ticked_is_neither_trimmed_nor_padded(tmp_path):
+    """Leaving the start as recorded leaves a short lead-in short, as it leaves a long one long."""
+    plan, clip, written, original, record = _calibrate_one(tmp_path, lead=0.03, tail=0.02, trim_start=False)
+    assert (clip.lead_trim_s, clip.lead_pad_s) == (0.0, 0.0) and clip.tail_pad_s > 0.05
+    gain = 10 ** (plan.gain_applied_db(clip) / 20.0)
+    assert np.allclose(written[:len(original)], original * gain, atol=2e-4)     # it starts as the recording does
+    assert len(written) == len(original) + int(round(clip.tail_pad_s * clip.rate))
+    assert (record["clips"][0]["lead_pad_s"], record["trimmed_start"], record["padded"]) == (0.0, False, True)
+
+    nothing = plan_batch([clip.path], str(tmp_path / "out2"), trim=False)
+    assert nothing.clips[0].added_ms == 0.0 and nothing.clips[0].new_duration == nothing.clips[0].orig_duration
+
+
+def test_a_set_calibrated_once_has_nothing_left_to_trim_or_pad(tmp_path):
+    """Short, long, one of each: after one calibration every clip has its margins, and a second finds no change."""
+    import soundfile as sf
+
+    (tmp_path / "in").mkdir()
+    silences = {"a_hap_f.wav": (0.02, 0.03), "b_sad_m.wav": (0.45, 0.6), "c_ang_f.wav": (0.5, 0.01)}
+    paths = [_tone_file(tmp_path / "in" / name, lead=lead, tail=tail) for name, (lead, tail) in silences.items()]
+    first = plan_batch(paths, str(tmp_path / "out"))
+    assert first.max_trim_ms > 300 and first.max_added_ms > 100 and not first.is_minor()
+    written = apply_plan(first)
+    assert len({sf.info(p).frames for p in written}) == 1                   # the same tone, the same margins
+    again = plan_batch(written, str(tmp_path / "again"))
+    assert (again.max_trim_ms, again.max_added_ms) == (0.0, 0.0)
+    assert again.max_abs_gain_db < 0.05 and again.is_minor()
+
+
+def test_silence_to_add_counts_against_a_set_being_already_calibrated(tmp_path):
+    (tmp_path / "in").mkdir()
+    src = _tone_file(tmp_path / "in" / "s_hap_f.wav", lead=0.03, tail=0.1)
+    measured = plan_batch([src], str(tmp_path / "out"), method=NormalizationMethod.RMS).clips[0].measured_db
+    plan = plan_batch([src], str(tmp_path / "out"), method=NormalizationMethod.RMS, target_db=measured)
+    assert plan.max_abs_gain_db < 0.01 and plan.max_trim_ms == 0.0          # the level is right, nothing to cut
+    assert plan.max_added_ms > 60 and not plan.is_minor()                   # ...but its lead-in is too short
+
+
+def test_the_status_says_what_is_trimmed_and_what_is_added(tmp_path):
+    from emognition.audio.review import silence_words
+
+    (tmp_path / "in").mkdir()
+    short = _tone_file(tmp_path / "in" / "a_hap_f.wav", lead=0.02, tail=0.03)
+    long = _tone_file(tmp_path / "in" / "b_sad_m.wav", lead=0.45, tail=0.6)
+    out = str(tmp_path / "out")
+
+    def words(paths, **choices):
+        return silence_words(plan_batch(paths, out, **choices))
+
+    both = plan_batch([short, long], out)
+    assert words([short, long]) == (f"up to {both.max_trim_ms:.0f} ms of silence trimmed and "
+                                    f"up to {both.max_added_ms:.0f} ms added per clip")
+    assert words([long]) == f"up to {both.max_trim_ms:.0f} ms of silence trimmed per clip"      # as it always read
+    assert words([short]) == f"up to {both.max_added_ms:.0f} ms of silence added per clip"
+    assert words([short], trim_end=False).endswith("added before the speech")
+    assert words([long], trim_start=False).endswith("trimmed after the speech")
+    assert words([short, long], trim=False) == "silences left as they are"
+
+
 # --- the end of speech, for the speech-offset RT (Phase 5) ------------------------------
 
 def test_speech_span_finds_the_speech_inside_the_silence(tmp_path):
@@ -408,7 +569,7 @@ def test_before_after_predicts_then_measures(tmp_path):
     plan = plan_batch(paths, str(tmp_path / "out"), method=NormalizationMethod.RMS)
     predicted = {m.key: m for m in before_after(plan)}
     assert predicted["tail"].before == pytest.approx((300, 50), abs=15)
-    assert predicted["tail"].after == pytest.approx((100, 50), abs=15)       # trimmed, never padded
+    assert predicted["tail"].after == pytest.approx((100, 100), abs=15)      # trimmed down; padded up
     assert predicted["lead"].after == pytest.approx((100, 100), abs=15)
     assert predicted["loudness"].after == pytest.approx((plan.target_db,) * 2, abs=0.01)
     assert predicted["peak"].reference == plan.ceiling_db

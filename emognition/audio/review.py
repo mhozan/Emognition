@@ -16,10 +16,11 @@ exist they are *measured* from those files (:func:`measure_written`), so the
 chart shows what was really written, frame quantisation and all.
 
 How the prediction works -- the same arithmetic :func:`.preprocess.apply_plan`
-does: trimming keeps ``[onset - pad, offset + pad]`` clamped to the file, so the
-silence left before the speech is ``min(onset, pad)`` and after it
-``min(duration - offset, pad)``; the gain moves loudness and peak by the same
-number of dB, less where the peak ceiling caps it.
+does: a side whose silence is set runs from ``onset - pad`` to ``offset + pad``
+wherever that falls, so the silence before the speech becomes ``pad`` -- cut
+down to it, or padded up to it -- and likewise after it (a stimulus with a
+picture is never padded: it keeps ``min(onset, pad)``); the gain moves loudness
+and peak by the same number of dB, less where the peak ceiling caps it.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ import numpy as np
 
 from .endpoints import detect_endpoints
 from .loudness import NormalizationMethod, measure
-from .preprocess import BatchPlan
+from .preprocess import BatchPlan, ClipPlan
 
 UNITS: dict[NormalizationMethod, str] = {
     NormalizationMethod.LUFS: "LUFS",
@@ -51,6 +52,45 @@ def in_sentence(title: str) -> str:
     """A panel title inside a sentence: "Loudness" -> "loudness"; "RMS level" keeps its capitals."""
     first = title.split(" ", 1)[0]
     return title if first.isupper() else title[:1].lower() + title[1:]
+
+
+# A change of silence under half a millisecond isn't worth a word (a sample or two of rounding).
+WORTH_SAYING_MS = 0.5
+
+
+def silence_words(plan: BatchPlan) -> str:
+    """What setting the silences does to *plan*'s clips, as a clause for a status line.
+
+    "up to 420 ms of silence trimmed and up to 80 ms added per clip": only what
+    happens is said -- trimming, padding or both -- and which side, when only
+    one is set.
+    """
+    if not plan.trim:
+        return "silences left as they are"
+    where = ("per clip" if plan.trim_start and plan.trim_end
+             else "before the speech" if plan.trim_start else "after the speech")
+    trimmed, added = plan.max_trim_ms, plan.max_added_ms
+    if added < WORTH_SAYING_MS:
+        return f"up to {trimmed:.0f} ms of silence trimmed {where}"
+    if trimmed < WORTH_SAYING_MS:
+        return f"up to {added:.0f} ms of silence added {where}"
+    return f"up to {trimmed:.0f} ms of silence trimmed and up to {added:.0f} ms added {where}"
+
+
+def not_padded_note(plan: BatchPlan, clip: ClipPlan) -> str:
+    """A note for a clip whose silence stays under the margin set for it ("" for every other).
+
+    Only a stimulus with a picture can: its video has no frames to show under
+    added silence, so it is trimmed and never padded. The note gives the
+    silence it keeps.
+    """
+    before, after = plan.short_of_margin_ms(clip)
+    kept = []
+    if before >= WORTH_SAYING_MS:
+        kept.append(f"{clip.lead_after_s * 1000.0:.0f} ms before the speech")
+    if after >= WORTH_SAYING_MS:
+        kept.append(f"{clip.tail_after_s * 1000.0:.0f} ms after the speech")
+    return ("Not padded (it has a video): " + ", ".join(kept)) if kept else ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,7 +138,7 @@ class Metric:
     names: tuple[str, ...]
     before: tuple[float, ...]
     after: tuple[float, ...]
-    reference: float | None = None    # the target, ceiling or padding line
+    reference: float | None = None    # the target, the ceiling or a silence's margin
     reference_label: str = ""
     limited: tuple[bool, ...] = ()    # clips the peak ceiling held below the target
 
@@ -143,15 +183,15 @@ def before_after(plan: BatchPlan, written: Sequence[Written] | None = None) -> l
         Metric(
             "lead", "Silence before speech", "ms", names,
             tuple(c.onset_s * 1000.0 for c in clips),
-            after(((c.onset_s - c.lead_trim_s) * 1000.0 for c in clips),
+            after((c.lead_after_s * 1000.0 for c in clips),
                   lambda w: w.onset_s * 1000.0),
-            reference=pad_ms if plan.trim_start else None, reference_label=f"pad {pad_ms:.0f} ms"),
+            reference=pad_ms if plan.trim_start else None, reference_label=f"margin {pad_ms:.0f} ms"),
         Metric(
             "tail", "Silence after speech", "ms", names,
             tuple((c.orig_duration - c.offset_s) * 1000.0 for c in clips),
-            after(((c.orig_duration - c.offset_s - c.tail_trim_s) * 1000.0 for c in clips),
+            after((c.tail_after_s * 1000.0 for c in clips),
                   lambda w: (w.duration - w.offset_s) * 1000.0),
-            reference=pad_end_ms if plan.trim_end else None, reference_label=f"pad {pad_end_ms:.0f} ms"),
+            reference=pad_end_ms if plan.trim_end else None, reference_label=f"margin {pad_end_ms:.0f} ms"),
         Metric(
             "loudness", TITLES[plan.method], unit, names,
             tuple(c.measured_db for c in clips),

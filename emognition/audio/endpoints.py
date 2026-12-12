@@ -6,12 +6,18 @@
 # as published by the Free Software Foundation, either version 3 of the
 # License, or (at your option) any later version. See the LICENSE file.
 
-"""Finding where speech starts and ends in a clip (and trimming to it).
+"""Finding where speech starts and ends in a clip (and setting the silence around it).
 
 Why this matters for the science: reaction time is most meaningful measured from
 the **audio offset** -- the instant the participant has heard the whole word. If a
 recording has a second of trailing silence, "offset" is a second too late and RTs
 are inflated/unreliable. So we detect the real speech onset/offset and trim.
+
+And the other side of that coin: a recording cut close to the speech -- 20 ms
+of silence after the last word where its neighbours have 100 -- lets answers in
+80 ms sooner than they do. Giving every clip the *same* margin means cutting a
+long silence down to it and padding a short one up to it
+(:func:`silence_bounds`, :func:`take`).
 
 Method (simple, robust, dependency-free): slide a short window over the signal,
 take each frame's RMS, and call a frame "speech" if it's within ``threshold_db``
@@ -121,21 +127,70 @@ def speech_span(path: str, **kwargs) -> tuple[float, float]:
     return detect_endpoints(samples, rate, **kwargs)
 
 
-def trim_bounds(n: int, rate: int, onset_s: float, offset_s: float, pad_s: float = 0.10, *,
-                start: bool = True, end: bool = True, pad_end_s: float | None = None) -> tuple[int, int]:
-    """The samples :func:`trim_samples` keeps, as ``[first, last)`` of *n*.
+def silence_bounds(n: int, rate: int, onset_s: float, offset_s: float, pad_s: float = 0.10, *,
+                   start: bool = True, end: bool = True, pad_end_s: float | None = None,
+                   pad: bool = True) -> tuple[int, int]:
+    """Where a clip with its margins of silence begins and ends: ``[first, last)``, in the recording's samples.
 
-    Each side is its own choice: with *start* False the clip keeps its
-    beginning as recorded, with *end* False its ending; and each keeps its own
-    margin of silence -- *pad_s* before the speech, *pad_end_s* after it (the
-    same as before it, unless given). ``(0, n)`` -- everything -- when the
-    range is degenerate. A video's picture is cut at exactly ``first / rate``,
-    so sound and picture stay together.
+    Trimming and padding are two sides of one coin. A side that is chosen
+    (*start*, *end*) gets exactly its margin of silence -- *pad_s* before the
+    speech, *pad_end_s* after it (the same as before it, unless given) -- so
+    the range begins ``pad_s`` before the onset wherever that falls: inside the
+    recording (what comes before it is trimmed) or before its first sample
+    (*first* is negative: that much silence is to be added). Likewise *last*
+    may lie beyond *n*. :func:`take` reads such a range.
+
+    With *pad* False the range stays inside the recording: a longer silence is
+    trimmed, a shorter one is left as it is. That is how a stimulus with a
+    picture is treated -- a video has no frames to show before its first or
+    after its last -- and it is all calibration did before it could pad. A
+    video's picture is cut at exactly ``first / rate``, so sound and picture
+    stay together.
+
+    A side that isn't chosen keeps the recording's own edge. ``(0, n)`` --
+    everything, as recorded -- when the range is degenerate.
     """
     after = pad_s if pad_end_s is None else pad_end_s
-    first = max(0, int(round((onset_s - pad_s) * rate))) if start else 0
-    last = min(n, int(round((offset_s + after) * rate))) if end else n
+    first = int(round((onset_s - pad_s) * rate)) if start else 0
+    last = int(round((offset_s + after) * rate)) if end else n
+    if not pad:
+        first, last = max(0, first), min(n, last)
     return (first, last) if last > first else (0, n)
+
+
+def take(samples: np.ndarray, first: int, last: int) -> np.ndarray:
+    """``samples[first:last]`` for a range that may reach outside the recording: silence fills the rest.
+
+    The other half of :func:`silence_bounds`. What lies inside the recording
+    is the recording, untouched; before its first sample and after its last
+    comes digital silence, in the recording's own sample type and channels.
+
+    Nothing new is heard at the joins. Before a file starts and after it ends
+    a sound device plays silence anyway, so the step from zero to the first
+    sample (and from the last one back to zero) is the one that was always
+    there: it only comes a little later, or earlier.
+    """
+    n = samples.shape[0]
+    inside = samples[max(first, 0):min(last, n)]
+    before, after = max(0, -first), max(0, last - n)
+    if not (before or after):
+        return inside
+
+    def silence(count: int) -> np.ndarray:
+        return np.zeros((count,) + samples.shape[1:], dtype=samples.dtype)
+
+    return np.concatenate([silence(before), inside, silence(after)])
+
+
+def trim_bounds(n: int, rate: int, onset_s: float, offset_s: float, pad_s: float = 0.10, *,
+                start: bool = True, end: bool = True, pad_end_s: float | None = None) -> tuple[int, int]:
+    """The samples :func:`trim_samples` keeps, as ``[first, last)`` of *n*: trimming alone.
+
+    :func:`silence_bounds` held inside the recording -- each side cut down to
+    its margin, and a side with less than its margin left as it is.
+    """
+    return silence_bounds(n, rate, onset_s, offset_s, pad_s, start=start, end=end,
+                          pad_end_s=pad_end_s, pad=False)
 
 
 def trim_samples(

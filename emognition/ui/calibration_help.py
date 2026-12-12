@@ -35,7 +35,7 @@ from ..audio.analysis import (
 )
 from ..audio.loudness import DEFAULT_CEILING_DB, DEFAULT_TARGET_DB, NormalizationMethod
 from ..audio.preprocess import DEFAULT_PAD_S, SIDECAR_NAME, BatchPlan
-from ..audio.review import TITLES, in_sentence
+from ..audio.review import TITLES, WORTH_SAYING_MS, in_sentence, not_padded_note
 from ..core.emotions import MAX_NAME_LENGTH as _MAX_NAME
 
 # Styles for the QTextBrowser panels (Qt's rich text knows this CSS subset).
@@ -154,7 +154,7 @@ TIPS: dict[str, str] = {
         f"roughly) and gated, so pauses don't count. Target {minus(f'{_LUFS_TARGET:g}')} LUFS "
         "(EBU R128). Clips under 0.4 s can't be measured."),
     "method_rms": (
-        f"The default. Root-mean-square level of the trimmed clip, pauses included, in dBFS. "
+        f"The default. Root-mean-square level of the clip as it is written, pauses included, in dBFS. "
         f"Target {minus(f'{_RMS_TARGET:g}')} dBFS: afterwards every clip has the RMS the SPL "
         "tone plays at. Close to what the original version did."),
     "method_peak": (
@@ -164,7 +164,7 @@ TIPS: dict[str, str] = {
         "Measure every file and show what calibration would change: the table and the charts. "
         "Nothing is written."),
     "apply": (
-        "Write the calibrated copies -- whatever is ticked: equalised, trimmed -- to a new folder "
+        "Write the calibrated copies -- whatever is ticked: the level, the silences -- to a new folder "
         "(same names, same sample format) "
         f"plus {SIDECAR_NAME}; the originals are never changed. Videos are copied unchanged, "
         "with a record of where each calibrated sound starts in its video. Then every clip is "
@@ -174,22 +174,29 @@ TIPS: dict[str, str] = {
         f"{SIDECAR_NAME}): don't use it; Apply again to finish it."),
     "equalise": (
         "Bring every clip to the same level (the method beside it). Unticked: the levels are "
-        "left exactly as recorded, and only the silence is trimmed."),
-    "trim_before": (
-        "Cut the silence before the speech, down to what 'keep' says. Unticked: every clip "
-        "keeps its start as recorded -- its lead-in can be part of a stimulus's timing, and of "
-        "a face's first frames. A video is never cut: the session shows the stretch of it that "
-        "matches the calibrated sound."),
-    "trim_after": (
-        "Cut the silence after the speech, down to what 'keep' says. Unticked: every clip keeps "
-        "its end as recorded (the reaction time from the end of the file then includes that "
-        "silence; the one from the end of speech doesn't)."),
+        "left exactly as recorded, and only the silences are set."),
+    "silence": (
+        "Give every clip the same silence around its speech. Each side has its tick and its "
+        "margin: a longer silence is trimmed down to the margin, a shorter one is padded up to it."),
+    "silence_before": (
+        "Give every clip the same silence before the speech: the margin beside this. A longer "
+        "silence is cut down to it; a shorter one is padded up to it with silence. Unticked: "
+        "every clip keeps its start as recorded -- its lead-in can be part of a stimulus's "
+        "timing, and of a face's first frames. A video is never cut (the session shows the "
+        "stretch of it that matches the calibrated sound), and a stimulus with a video is never "
+        "padded: there is no picture to show under added silence."),
+    "silence_after": (
+        "Give every clip the same silence after the speech: the margin beside this. A longer "
+        "silence is cut down to it; a shorter one is padded up to it with silence. Unticked: "
+        "every clip keeps its end as recorded (the reaction time from the end of the file then "
+        "includes whatever silence that is; the one from the end of speech doesn't)."),
     "pad_before": (
-        f"Silence kept before the speech ({_PAD_MS:.0f} ms by default; set apart from the one "
-        "after it). More keeps more of a face's lead-in before the first word."),
+        f"The silence every clip gets before the speech ({_PAD_MS:.0f} ms by default; set apart "
+        "from the one after it). More keeps more of a face's lead-in before the first word."),
     "pad_after": (
-        f"Silence kept after the speech ({_PAD_MS:.0f} ms by default; set apart from the one "
-        "before it). The reaction time from the end of the file counts from the end of this."),
+        f"The silence every clip gets after the speech ({_PAD_MS:.0f} ms by default; set apart "
+        "from the one before it). The reaction time from the end of the file counts from the "
+        "end of this."),
     "use_calibrated": (
         "Point this window at the calibrated folder: check it in Clip check, and set the SPL "
         "tone from the set you will actually present."),
@@ -222,15 +229,17 @@ TIPS: dict[str, str] = {
     "chart": (
         "Each dot is a clip, as recorded (grey) and calibrated (purple); hover for the file. "
         "Every value is also in the table below."),
-    "col_duration": "File length in seconds: as recorded -> after trimming.",
+    "col_duration": "File length in seconds: as recorded -> as calibrated.",
     "col_lead": (
-        f"Silence before the detected start of speech, ms: as recorded -> after trimming "
-        f"(at most {_PAD_MS:.0f} ms)."),
+        "Silence before the detected start of speech, ms: as recorded -> as calibrated (its "
+        "margin, when that side is ticked: trimmed down to it, or padded up to it)."),
     "col_tail": (
-        f"Silence after the detected end of speech, ms -- the gap between end of speech and "
-        f"end of file, which the file-offset RT includes: as recorded -> after trimming "
-        f"(at most {_PAD_MS:.0f} ms)."),
-    "col_loudness": "Measured on the trimmed clip (how the gain is computed): before -> after.",
+        "Silence after the detected end of speech, ms -- the gap between end of speech and "
+        "end of file, which the file-offset RT includes: as recorded -> as calibrated (its "
+        "margin, when that side is ticked: trimmed down to it, or padded up to it)."),
+    "col_loudness": (
+        "Measured on the clip as it is written, its silences set (how the gain is computed): "
+        "before -> after."),
     "col_peak": "Highest sample, dBFS: before -> after the gain.",
     "col_gain": "The gain applied: target minus measured, less where the peak ceiling caps it.",
     "col_note": (
@@ -238,7 +247,8 @@ TIPS: dict[str, str] = {
         "sound belongs, can't be calibrated: Apply refuses until it is fixed. "
         f"PEAK-LIMITED: reaching the target would push a sample above "
         f"{minus(f'{DEFAULT_CEILING_DB:g}')} dBFS, so the gain stops there and the clip stays "
-        "quieter than the target by the amount shown."),
+        "quieter than the target by the amount shown. Not padded: a stimulus with a video keeps "
+        "a silence shorter than its margin, there being no picture to show under added silence."),
     # SPL tone
     "seconds": "How long the tone plays (2-300 s); Stop ends it early.",
     "play_tone": (
@@ -512,26 +522,13 @@ def _folder_numbers(plan: BatchPlan) -> str:
     limited = [c for c in clips if c.will_limit]
     unit = "LU" if plan.method is NormalizationMethod.LUFS else "dB"
     pad, pad_after = plan.pad_s * 1000.0, plan.pad_after_s * 1000.0
-    short = sum(1 for v in leads if v < pad) + sum(1 for v in tails if v < pad_after)
     parts = [
         f"<p><b>In this folder</b> ({len(clips)} files): speech ends "
         f"{_num(f'{min(tails):.0f}')}&ndash;{_num(f'{max(tails):.0f}')} ms before the end of the "
         f"file (mean {_num(f'{sum(tails) / len(tails):.0f}')} ms) and starts "
         f"{_num(f'{min(leads):.0f}')}&ndash;{_num(f'{max(leads):.0f}')} ms after its beginning. ",
     ]
-    if not plan.trim:
-        parts.append("Nothing is trimmed. ")
-    elif short:
-        margin = f"{pad:.0f} ms" if pad == pad_after else "the margin kept"
-        parts.append(f"{short} of those silences are already under {margin} and are kept as they are. ")
-    elif plan.trim_start and plan.trim_end:
-        kept = (f"{pad:.0f} ms on each side" if pad == pad_after
-                else f"{pad:.0f} ms before the speech and {pad_after:.0f} ms after it")
-        parts.append(f"After trimming every clip keeps {kept}. ")
-    elif plan.trim_start:
-        parts.append(f"After trimming every clip keeps {pad:.0f} ms before the speech; its end stays as recorded. ")
-    else:
-        parts.append(f"After trimming every clip keeps {pad_after:.0f} ms after the speech; its start stays as recorded. ")
+    parts.append(_silences_in_words(plan, pad, pad_after))
     parts.append(
         f"Measured {in_sentence(TITLES[plan.method])} spans {_num(f'{min(loud):.1f}')} to {_num(f'{max(loud):.1f}')} "
         f"(a spread of {_num(f'{max(loud) - min(loud):.1f}')} {unit}).")
@@ -547,6 +544,30 @@ def _folder_numbers(plan: BatchPlan) -> str:
     return "".join(parts)
 
 
+def _silences_in_words(plan: BatchPlan, pad: float, pad_after: float) -> str:
+    """What every clip's silences will be, and how many clips are padded to get there."""
+    if not plan.trim:
+        return "The silences are left as they are. "
+    if plan.trim_start and plan.trim_end:
+        margins = (f"{pad:.0f} ms of silence on each side" if pad == pad_after
+                   else f"{pad:.0f} ms of silence before the speech and {pad_after:.0f} ms after it")
+        other_side = ""
+    elif plan.trim_start:
+        margins, other_side = f"{pad:.0f} ms of silence before the speech", "; its end stays as recorded"
+    else:
+        margins, other_side = f"{pad_after:.0f} ms of silence after the speech", "; its start stays as recorded"
+    padded = sum(1 for c in plan.clips if c.added_ms >= WORTH_SAYING_MS)
+    short = sum(1 for c in plan.clips if not_padded_note(plan, c))
+    said = f"Calibrated, every clip has {margins}{other_side}"
+    if padded:
+        said += (f" ({padded} clip{'s' if padded != 1 else ''} with less "
+                 f"{'are' if padded != 1 else 'is'} padded up to it)")
+    if short:
+        said += (f" &mdash; except {short} with a video, which can't be padded and "
+                 f"keep{'s' if short == 1 else ''} what {'it has' if short == 1 else 'they have'}")
+    return said + ". "
+
+
 def loudness_help(plan: BatchPlan | None = None) -> str:
     numbers = _folder_numbers(plan) if plan is not None and plan.clips else (
         '<p class="muted">Press Preview to see this folder\'s numbers here.</p>')
@@ -560,23 +581,36 @@ speech</b> = the end of the last one. What follows it to the end of the file is
 trailing silence &mdash; and breaths or noise quieter than the threshold.</p>
 {numbers}
 
-<h3>Trimming and padding</h3>
-<p>Calibration keeps from {_PAD_MS:.0f} ms before the start of speech to
-{_PAD_MS:.0f} ms after its end (the two <b>keep</b> fields, one for each side),
-cut at the file's own edges: enough to protect soft onsets (/f/, /s/, /h/) and
-release bursts without audible dead air. <b>Silence is never added</b>: a file
-with less margin keeps what it has. So before calibration a clip carries
-whatever silence was recorded; after it, at most what each side keeps.</p>
+<h3>Trimming and padding: one margin</h3>
+<p>A calibrated clip runs from {_PAD_MS:.0f} ms before the start of speech to
+{_PAD_MS:.0f} ms after its end (the two fields of <b>Set silence</b>, a margin
+for each side): enough to protect soft onsets (/f/, /s/, /h/) and release
+bursts without audible dead air. Trimming and padding are the two sides of that
+one coin. A silence <b>longer</b> than its margin is cut down to it; one that
+is <b>shorter</b> &mdash; a recording cut close to the word &mdash; is
+<b>padded</b> up to it with digital silence. So before calibration a clip
+carries whatever silence was recorded; after it, exactly its margins, the same
+for every clip.</p>
+<p>Nothing new is heard where silence is added: before a file starts and after
+it ends the sound card plays silence anyway, so the step to the first sample
+is the one that was always there. What changes is the timing: every clip's
+speech now starts, and ends, at the same distance from the file's edges (see
+<i>Reaction times</i>, below).</p>
+<p>Padding gives a recording its margin; it can't give back a sound that was
+cut off. <b>Clip check</b> flags those in the folder as recorded (<i>Speech at
+the edge</i>): look there first, because a calibrated copy, with its margin of
+silence, no longer shows it.</p>
 
 <h3>Each adjustment is yours to leave out</h3>
 <p>Three things are done, and each has its tick: <b>Equalise</b> the level,
-trim the silence <b>before</b> the speech, trim the silence <b>after</b> it.
+set the silence <b>before</b> the speech, set the silence <b>after</b> it.
 Untick what you don't want &mdash; only the level, say, with every clip's
-lead-in left as it was recorded; or only the trimming. The two trims are set
-separately: each keeps its own margin (a longer lead-in for a face, say, than
+lead-in left as it was recorded; or only the silences. The two are set
+separately: each has its own margin (a longer lead-in for a face, say, than
 the voice needs after its last word). What is unticked is not touched, the
 charts show it unchanged, and <code>{SIDECAR_NAME}</code> says which
-adjustments were made, and with what margins.</p>
+adjustments were made, with what margins, and how much silence each file lost
+or was given.</p>
 
 <h3>Videos</h3>
 <p>A stimulus with a picture is calibrated through its sound: the sound file of
@@ -586,6 +620,10 @@ unchanged</b> &mdash; never re-encoded, never cut. Trimming shortens the sound,
 so <code>{SIDECAR_NAME}</code> records where the calibrated sound's first
 sample falls in its video, and a session shows only that stretch of picture:
 sound and lips stay together, to the sample.</p>
+<p>A stimulus with a video is trimmed but <b>never padded</b>: there is no
+picture to show under added silence, before the first frame or after the last.
+One whose silence is shorter than its margin keeps it, and its Note says how
+much that is.</p>
 <p>A separate sound file is taken to start with the video's first frame (how
 databases publish their recordings). When the two lengths differ by more than
 50 ms and no record says why &mdash; typically a sound file trimmed elsewhere
@@ -595,8 +633,8 @@ to use the video's own sound.</p>
 
 <h3>Loudness</h3>
 <ul>
-<li><b>RMS</b> (default): 20&middot;log<sub>10</sub> of the trimmed clip's RMS,
-pauses included. Target {_num(f'{_RMS_TARGET:g}')} dBFS. Every calibrated clip
+<li><b>RMS</b> (default): 20&middot;log<sub>10</sub> of the clip's RMS as it is
+written (its silences set), pauses included. Target {_num(f'{_RMS_TARGET:g}')} dBFS. Every calibrated clip
 then has the same RMS, the quantity the SPL tone reproduces, so the meter
 reading holds for each clip, not just on average (a PEAK-LIMITED clip stays
 below it).</li>
@@ -607,7 +645,7 @@ rest, are ignored), so pauses don't count. Target {_num(f'{_LUFS_TARGET:g}')}
 LUFS (EBU R128).</li>
 <li><b>Peak</b>: the highest sample. Target {_num(f'{_PEAK_TARGET:g}')} dBFS.</li>
 </ul>
-<p>Gain = target &minus; measured, applied to the trimmed clip. No sample may
+<p>Gain = target &minus; measured, applied to the clip as written. No sample may
 pass {_num(f'{DEFAULT_CEILING_DB:g}')} dBFS: where the gain would push one past
 it, the gain stops so the peak lands exactly there, and the clip is flagged
 <b>PEAK-LIMITED</b> (quieter than the target by the amount shown).</p>
@@ -616,21 +654,25 @@ it, the gain stops so the peak lands exactly there, and the clip is flagged
 <p>A new folder <code>&lt;folder&gt;_calibrated</code>: the same file names and
 sample format (16-bit stays 16-bit), the videos, the folder's README, licence
 and citation files, and <code>{SIDECAR_NAME}</code> with the method, target,
-ceiling, padding and every file's trims and gain (and, for a video, where its
-sound starts), for the methods section. The originals are never changed. Point
+ceiling, margins and every file's trimmed and added silence and gain (and, for
+a video, where its sound starts), for the methods section. The originals are never changed. Point
 the setup window's <b>Stimulus folder</b> at the calibrated folder to use it.</p>
 
 <h3>Reaction times</h3>
 <p>Answers are taken once a clip has finished playing. The <b>file-offset
 RT</b> (the default, as in the original) counts from the end of the file, so
 the trailing silence is time the participant has already had to decide: it
-varies from clip to clip before calibration, and becomes a near-constant
-&le; {_PAD_MS:.0f} ms after it. The <b>speech-offset RT</b> counts from the
-detected end of speech (file-offset RT + trailing silence), so it measures the
-same thing before and after trimming &mdash; though it can't be shorter than the
-trailing silence, since answers wait for the end of the file: another reason to
-trim. Onset RTs count from the start of the file, so trimming shortens them
-too.</p>
+varies from clip to clip before calibration, and is the same for every clip
+after it &mdash; the margin, {_PAD_MS:.0f} ms unless you set another &mdash;
+for the recording with a second to spare, which is trimmed, and for the one cut
+20 ms after its last word, which is padded. (A stimulus with a video is never
+padded: its trailing silence can stay shorter.) The <b>speech-offset RT</b>
+counts from the detected end of speech (file-offset RT + trailing silence), so
+it measures the same thing before and after calibration &mdash; though it can't
+be shorter than the trailing silence, since answers wait for the end of the
+file: another reason to keep that silence short, and the same. Onset RTs count
+from the start of the file, so setting the silence before the speech moves
+them too, by what is trimmed or added.</p>
 """
 
 

@@ -34,7 +34,7 @@ from emognition.audio import (
 )
 from emognition.audio.analysis import wav_files
 from emognition.audio.preprocess import SIDECAR_NAME, copy_unchanged
-from emognition.audio.review import before_after, measure_written
+from emognition.audio.review import before_after, measure_written, not_padded_note
 from emognition.video import probe
 from emognition.video.synth import grey_frames, write_clip
 
@@ -130,9 +130,68 @@ def test_a_trimmed_sound_file_beside_an_untrimmed_video_is_refused(folder, tmp_p
     assert not (tmp_path / "out").exists()
 
 
+def test_a_stimulus_with_a_picture_is_trimmed_but_never_padded(tmp_path):
+    """A video has no frames to show under added silence, so its sound keeps a silence shorter than the margin.
+
+    Three stimuli cut close to the speech at both ends: a sound file alone is
+    padded up to its margins; the same sound beside its video, and a video
+    with the sound in its own track, are left exactly as long as they are.
+    """
+    src, out = tmp_path / "in", tmp_path / "out"
+    src.mkdir()
+    close = _speech(lead=0.02, tail=0.03)
+    frames = grey_frames(int(round(close.size / RATE * FPS)))
+    sf.write(src / "a_hap_f.wav", close, RATE, subtype="PCM_16")
+    sf.write(src / "b_sad_m.wav", close, RATE, subtype="PCM_16")
+    write_clip(str(src / "b_sad_m.mkv"), frames, FPS, audio=close)
+    write_clip(str(src / "c_ang_f.mkv"), frames, FPS, audio=close)
+
+    plan = plan_batch(folder_sources(str(src)), str(out))
+    alone, paired, own_track = plan.clips
+    assert alone.added_ms > 100 and alone.new_duration == pytest.approx(alone.orig_duration + alone.added_ms / 1000)
+    assert plan.short_of_margin_ms(alone) == (0.0, 0.0) and not_padded_note(plan, alone) == ""
+    for clip in (paired, own_track):
+        assert (clip.added_ms, clip.trim_ms) == (0.0, 0.0)
+        assert clip.new_duration == clip.orig_duration and clip.video_start_s == 0.0
+        before, after = plan.short_of_margin_ms(clip)
+        assert before > 50 and after > 50                                   # under the 100 ms asked for, and kept
+        note = not_padded_note(plan, clip)
+        assert note == (f"Not padded (it has a video): {clip.onset_s * 1000:.0f} ms before the speech, "
+                        f"{(clip.orig_duration - clip.offset_s) * 1000:.0f} ms after the speech")
+    lead = {m.key: m for m in before_after(plan)}["lead"]
+    assert lead.after[0] == pytest.approx(100.0) and lead.after[1:] == pytest.approx(lead.before[1:])
+
+    written = apply_plan(plan)
+    durations = [sf.info(p).duration for p in written]
+    assert durations[0] == pytest.approx(alone.new_duration, abs=1e-4) and durations[0] > alone.orig_duration
+    assert durations[1:] == pytest.approx([paired.orig_duration, own_track.orig_duration], abs=1e-4)
+    entries = {e["file"]: e for e in json.loads((out / SIDECAR_NAME).read_text())["clips"]}
+    assert entries["a_hap_f.wav"]["lead_pad_s"] > 0.05 and entries["a_hap_f.wav"]["tail_pad_s"] > 0.05
+    for name in ("b_sad_m.wav", "c_ang_f.wav"):
+        assert (entries[name]["lead_pad_s"], entries[name]["tail_pad_s"], entries[name]["video_start_s"]) == (0, 0, 0)
+    # The pair still plays in step: its sound starts with the video's first frame, as recorded.
+    again = {os.path.basename(s.sound): s for s in folder_sources(str(out))}
+    assert again["b_sad_m.wav"].start_s == 0.0 and not again["b_sad_m.wav"].problem
+
+
+def test_a_video_is_trimmed_at_the_end_that_has_silence_to_spare_and_left_at_the_other(tmp_path):
+    src = tmp_path / "in"
+    src.mkdir()
+    sound = _speech(lead=0.4, tail=0.03)                # long before the speech, short after it
+    sf.write(src / "b_sad_m.wav", sound, RATE, subtype="PCM_16")
+    write_clip(str(src / "b_sad_m.mkv"), grey_frames(int(round(sound.size / RATE * FPS))), FPS, audio=sound)
+    plan = plan_batch(folder_sources(str(src)), str(tmp_path / "out"))
+    (clip,) = plan.clips
+    assert clip.lead_trim_s > 0.25 and clip.video_start_s == pytest.approx(clip.lead_trim_s, abs=1e-4)
+    assert (clip.tail_trim_s, clip.added_ms) == (0.0, 0.0)
+    assert plan.short_of_margin_ms(clip)[0] == pytest.approx(0.0, abs=1e-6) and plan.short_of_margin_ms(clip)[1] > 50
+    assert not_padded_note(plan, clip).startswith("Not padded (it has a video): ")
+    assert "before the speech" not in not_padded_note(plan, clip)           # only the side that is short
+
+
 def test_without_trimming_nothing_is_cut_and_the_record_says_what_was_done(folder, tmp_path):
     plan = plan_batch(folder_sources(str(folder)), str(tmp_path / "out"), trim=False)
-    assert all(c.new_duration == c.orig_duration and c.trim_ms == 0 for c in plan.clips)
+    assert all(c.new_duration == c.orig_duration and c.trim_ms == 0 and c.added_ms == 0 for c in plan.clips)
     assert all(c.video_start_s == 0.0 for c in plan.clips)
     metrics = {m.key: m for m in before_after(plan)}
     assert metrics["duration"].after == metrics["duration"].before
@@ -141,6 +200,7 @@ def test_without_trimming_nothing_is_cut_and_the_record_says_what_was_done(folde
     assert [sf.info(p).duration for p in written] == pytest.approx([c.orig_duration for c in plan.clips])
     record = json.loads((tmp_path / "out" / SIDECAR_NAME).read_text())
     assert record["trimmed"] is False and all(e["lead_trim_s"] == 0.0 for e in record["clips"])
+    assert record["padded"] is False and all(e["lead_pad_s"] == 0.0 == e["tail_pad_s"] for e in record["clips"])
     measured = before_after(plan, measure_written(written, plan.method))      # joined by the written names
     assert len(measured[0].after) == 3
 
