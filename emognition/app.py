@@ -417,7 +417,7 @@ def _plan_playbacks(trials, modality, folder: str, workdir: str, saved: list[dic
 
 
 def _presentation_label(modality, left_out: dict[str, int]) -> str:
-    """"Sound and picture", plus what was left out: the reports' Presentation row."""
+    """"Audiovisual", plus what was left out: the reports' Presentation row."""
     if not left_out:
         return modality.label
     return modality.label + " (left out: " + ", ".join(f"{n} with {why}" for why, n in left_out.items()) + ")"
@@ -1053,10 +1053,11 @@ def build_parser() -> argparse.ArgumentParser:
                              "(default: the bundled sound clips; 'bundled:audiovisual' for the "
                              "bundled audiovisual samples; --audio-dir is the old name)")
     parser.add_argument("--modality", choices=["auto", "audio", "av", "video"], default="auto",
-                        help="how stimuli are presented: auto (default: sound and picture when "
-                             "the folder has videos, else sound only), audio (sound only), av "
-                             "(sound and picture) or video (picture only); stimuli that can't "
-                             "be presented that way are left out and counted")
+                        help="how stimuli are presented: auto (default: audiovisual when the "
+                             "folder has videos, else audio only), audio (audio only), av "
+                             "(audiovisual: sound and picture) or video (video only: the picture, "
+                             "silent); stimuli that can't be presented that way are left out and "
+                             "counted")
     parser.add_argument("--av-offset-ms", type=_av_offset_ms, default=0.0, metavar="MS",
                         help="start the sound MS ms after a video's first frame is sent, to "
                              "make up for a display's own lag if you measured it (default 0)")

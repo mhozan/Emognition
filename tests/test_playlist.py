@@ -207,8 +207,8 @@ def test_settings_pass_modality_and_offset_only_when_set():
 
 
 def test_the_presentation_row_says_what_was_left_out():
-    assert app._presentation_label(Modality.AUDIO, {}) == "Sound only"
-    assert app._presentation_label(Modality.AV, {"no video": 3}) == "Sound and picture (left out: 3 with no video)"
+    assert app._presentation_label(Modality.AUDIO, {}) == "Audio only"
+    assert app._presentation_label(Modality.AV, {"no video": 3}) == "Audiovisual (left out: 3 with no video)"
 
 
 def test_a_folder_says_where_its_stimuli_came_from(tmp_path):

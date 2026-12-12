@@ -252,7 +252,7 @@ class CalibrationWindow(QWidget):
                  session_folder: str | None = None, emotion_names: dict | None = None,
                  keys: dict | None = None) -> None:
         super().__init__()
-        self.setWindowTitle("Emognition - Calibration")
+        self.setWindowTitle("Emognition - Calibration & settings")
         self.setStyleSheet(_STYLE)
         self.resize(1200, 800)
         self._volume = DEFAULT_VOLUME if volume is None else max(0.0, min(1.0, volume))

@@ -45,7 +45,6 @@ from PyQt6.QtWidgets import (
     QInputDialog,
     QLabel,
     QLineEdit,
-    QMenu,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -110,9 +109,10 @@ _PROCEED_LABELS = {"passive": "Start Familiarization", "active": "Start Practice
 _EXTRA_EMOTION_TAGS = tuple(t for t in ALL_EMOTION_TAGS if t not in DEFAULT_EMOTION_TAGS)
 # Where the answer faces go (core/layout.py).
 _LAYOUT_ITEMS = [("In a circle (equal mouse travel)", "ring"), ("In a column (the original)", "column")]
-# How a folder with videos is presented ("auto" = sound and picture, falling back
-# to sound only for a folder without videos). See core/playback.py.
-_PRESENT_ITEMS = [("Sound and picture", "auto"), ("Sound only", "audio"), ("Picture only", "video")]
+# How a folder with videos is presented, in the terms of audiovisual research
+# ("auto" = audiovisual, falling back to audio only for a folder without videos).
+# See core/playback.py.
+_PRESENT_ITEMS = [("Audio only", "audio"), ("Video only", "video"), ("Audiovisual (default)", "auto")]
 
 # Background preview size (16:9) and the participant window's plain colour
 # (PsychoPy rgb -0.3 -> 89/255), shown for "None (plain)".
@@ -239,7 +239,7 @@ def folder_summary(folder: str) -> tuple[str, int, int, dict[Emotion, int]]:
         return f"Can't read this folder: {exc.strerror or exc}", 0, 0, {}
     if not stimuli:
         return ("No stimuli here. Names like 01_ang_f.wav or speaker-01_emotion-angry_sex-f.mp4 "
-                "are read (Calibration... can rename and import).", 0, 0, {})
+                "are read (Calibration & settings... can rename and import).", 0, 0, {})
     n, n_video = len(stimuli), sum(1 for s in stimuli if s.has_video)
     videos = "sound only" if not n_video else "all with video" if n_video == n else f"{n_video} with video"
     line = f"{n} stimul{'us' if n == 1 else 'i'}, {videos}"
@@ -280,7 +280,7 @@ _TIPS = {
         "The emotions tested: only their clips are presented and their faces shown, renumbered "
         "1..N. The confusion matrix, chance level (1/N) and kappa depend on this set. Calm, "
         "Disgusted and Surprised are ticked for you when you choose a folder that has such clips "
-        "(RAVDESS has all eight); the original five stay as you set them. Calibration... > "
+        "(RAVDESS has all eight); the original five stay as you set them. Calibration & settings... > "
         "Emotions & keys renames them and sets their keys."),
     "shuffle": (
         "Random presentation order, reproducible from the seed recorded in every report. "
@@ -289,17 +289,16 @@ _TIPS = {
         "Constrained shuffle: never more than N clips of the same emotion in a row (long runs "
         "invite response strategies). 'off' = a plain shuffle."),
     "allow_replays": (
-        "Show a replay button (and the R key) once each clip has ended. A replay restarts the RT "
-        "clock, so the RT counts from the last playback; the number of replays is saved per trial "
-        "('replays')."),
+        "Show a replay button (and the R key) once each clip has ended (on by default). A replay "
+        "restarts the RT clock, so the RT counts from the last playback; the number of replays is "
+        "saved per trial ('replays')."),
     "max_replays": (
-        "Replays allowed per trial. Starts at the number of selected emotions (2 for happy vs "
-        "sad) and follows it until you change it; 'no limit' allows any number. The button "
-        "disappears once a trial's replays are used up."),
+        "Replays allowed per trial: 5 unless you change it; 'no limit' allows any number. The "
+        "button disappears once a trial's replays are used up."),
     "caption": (
-        "The word under each face: none (the original default), English, Spanish or Traditional "
-        "Chinese. English shows the emotions' names: your own words, if you renamed them "
-        "(Calibration... > Emotions)."),
+        "The word under each face: English (the default), Spanish, Traditional Chinese, or none "
+        "(as in the original). English shows the emotions' names: your own words, if you renamed them "
+        "(Calibration & settings... > Emotions & keys)."),
     "layout": (
         "Where the answer faces go. In a circle: round buttons on a circle at the right of the "
         "screen, each the same distance from its centre, where the pointer is put when the answer "
@@ -335,32 +334,35 @@ _TIPS = {
     "audio_dir": (
         "Folder of stimuli: sound files (.wav), videos (.mp4, .mov, ...) or both -- a video and a "
         ".wav of the same name are one stimulus, the .wav its sound. Named 01_ang_f.wav (legacy) "
-        "or speaker-01_emotion-angry_sex-f.wav (BIDS-style). Use Calibration... first to check the "
+        "or speaker-01_emotion-angry_sex-f.wav (BIDS-style). Use Calibration & settings... first to check the "
         "names, equalise loudness and trim silence; its Import database... brings in RAVDESS or "
         "CREMA-D."),
     "key_numbers": (
         "Show each face's answer key on it: a number beside a square face, a small badge on a "
-        "round one. Untick for faces without numbers; the keys work either way. A face whose "
-        "key you changed (Calibration... > Emotions & keys) shows no number."),
+        "round one. Off by default (faces without numbers); the keys work either way. A face whose "
+        "key you changed (Calibration & settings... > Emotions & keys) shows no number."),
     "import_db": (
-        "Bring in a downloaded database (RAVDESS, CREMA-D): opens Calibration and its Import "
+        "Bring in a downloaded database (RAVDESS, CREMA-D): opens Calibration & settings and its Import "
         "database... dialog. The download is copied under Emognition's names (it is never "
         "changed), and the copy becomes the Stimulus folder."),
-    "samples": (
-        "Use a bundled set: the ten sound clips (the original five emotions), or sixteen "
-        "audiovisual clips from RAVDESS (two actors, eight emotions; CC BY-NC-SA 4.0, see the "
-        "folder's README)."),
+    "bundled": (
+        "The stimuli that come with Emognition, to try it out: ten sound clips (the original "
+        "five emotions), or sixteen audiovisual clips from RAVDESS (two actors, eight emotions; "
+        "CC BY-NC-SA 4.0, see the folder's README). A click makes one the Stimulus folder."),
     "present": (
-        "How each stimulus is presented, for a folder with videos. Sound and picture: the face "
-        "and its voice together, in sync. Sound only: as with sound files. Picture only: the "
-        "face, silent (the audio device isn't opened). With a picture, stimuli without a video "
+        "How each stimulus is presented, for a folder with videos. Audiovisual: the face and its "
+        "voice together, in sync. Audio only: the voice alone, as with sound files. Video only: "
+        "the face, silent (the audio device isn't opened). With video, stimuli that have none "
         "are left out and counted in the reports."),
     "volume": (
         "Digital gain applied to every clip, 0-1 (0.80 = -1.9 dB). Set the presentation level "
-        "with the SPL tone (Calibration...) at this same value, then leave it -- and the system "
+        "with the SPL tone (Calibration & settings...) at this same value, then leave it -- and the system "
         "volume -- unchanged."),
     "save_dir": "Where the reports (CSV, Excel, HTML, PDF, JSON) and the autosave of unfinished sessions go.",
-    "calibration": "Inspect and rename the stimuli, equalise loudness, trim silence, and play the SPL calibration tone.",
+    "calibration": (
+        "What is set up once rather than for each session: import, inspect and rename the stimuli, "
+        "equalise loudness and trim silence, play the SPL calibration tone, and give the emotions "
+        "your own names and keys."),
     "resume": (
         "Finish a session that stopped early (a crash, a power cut, the window closed, or Esc then "
         "Y): it continues at the next trial with the same settings and order, and its reports "
@@ -371,10 +373,10 @@ _TIPS = {
         "IDs still count as used."),
     "reset": (
         "Put every session option back to its default: Test with the folder's emotions (the "
-        "original five, plus calm, disgusted and surprised if it has them), shuffled, no replays, "
-        "full screen, faces in a circle with their key numbers, no captions, the calm gradient, "
-        "no pacing, sound and picture. The folders, the experimenter, the Volume and your names "
-        "and keys for the emotions stay."),
+        "original five, plus calm, disgusted and surprised if it has them), shuffled, up to 5 "
+        "replays, full screen, faces in a circle without key numbers, English captions, the calm "
+        "gradient, no pacing, audiovisual. The folders, the experimenter, the Volume and your "
+        "names and keys for the emotions stay."),
     "proceed": "Save these settings and start the session in its own window.",
 }
 
@@ -435,7 +437,6 @@ class ConfigWindow(FitsText, QWidget):
         self._icon_queue: list[int] = []        # background items still waiting for an icon
         self._auto_id = ""                      # the ID this window filled in itself
         self._next_id = ""                      # the save folder's next free ID
-        self._replays_auto = True               # the replay limit follows the emotion count
         self._notice_unfinished = False         # the status line is the "unfinished" notice
         self._n_stimuli = 0                     # in the stimulus folder (names only)
         self._count_line = ""                   # what the folder holds, in words
@@ -560,18 +561,20 @@ class ConfigWindow(FitsText, QWidget):
         right.addWidget(box)
 
         box, g = self._group("Stimuli and files")
-        # The folder's path gets the whole width; the ways to choose one sit
-        # under it, side by side: browse, a bundled set, or a downloaded database.
+        # The folder's path gets the whole width; the two ways to choose one sit
+        # under it: browse, or bring in a downloaded database. Then what the
+        # folder holds, and -- out of their way -- the sets that come with the app.
         self._labelled(g, 0, "Stimulus folder", self.audio_dir, _TIPS["audio_dir"])
         g.addWidget(_row(self._browse_button(self.audio_dir, on_change=self._on_stimulus_dir_changed),
-                         self.samples_btn, self.import_btn), 1, 1, 1, 2)
+                         self.import_btn), 1, 1, 1, 2)
         g.addWidget(self.stimulus_count, 2, 1, 1, 2)
+        g.addWidget(self.bundled, 3, 1, 1, 2)
         self.present_label = QLabel("Present")
         self._tip(_TIPS["present"], self.present_label)
-        g.addWidget(self.present_label, 3, 0)
-        g.addWidget(self.present, 3, 1, 1, 2)
-        self._labelled(g, 4, "Volume", _row(self.volume, 8, self.volume_db), _TIPS["volume"])
-        self._labelled(g, 5, "Save folder", self.save_dir, _TIPS["save_dir"],
+        g.addWidget(self.present_label, 4, 0)
+        g.addWidget(self.present, 4, 1, 1, 2)
+        self._labelled(g, 5, "Volume", _row(self.volume, 8, self.volume_db), _TIPS["volume"])
+        self._labelled(g, 6, "Save folder", self.save_dir, _TIPS["save_dir"],
                        self._browse_button(self.save_dir, on_change=self._on_save_dir_changed))
         right.addWidget(box)
         right.addStretch(1)
@@ -617,7 +620,6 @@ class ConfigWindow(FitsText, QWidget):
         self._on_mode_changed()
         self.participant.textChanged.connect(self._update_new_id_button)
         self.allow_replays.toggled.connect(self._on_replays_toggled)
-        self.max_replays.valueChanged.connect(self._on_replay_limit_edited)
         for box_ in self.emotion_boxes.values():
             box_.toggled.connect(self._on_emotions_changed)
         self._on_replays_toggled(self.allow_replays.isChecked())
@@ -636,16 +638,19 @@ class ConfigWindow(FitsText, QWidget):
         self.audio_dir = QLineEdit()            # the stimulus folder (the setting's old name)
         self.stimulus_count = QLabel()
         self.stimulus_count.setWordWrap(True)
-        self.samples_btn = QPushButton("Samples")
-        self.samples_btn.setObjectName("browse")
-        self._tip(tips["samples"], self.samples_btn)
-        samples = QMenu(self.samples_btn)
-        for label, folder in (("Bundled sound clips", _bundled_audio_dir()),
-                              ("Bundled audiovisual clips (RAVDESS)", audiovisual_dir())):
-            action = samples.addAction(label)
-            action.setEnabled(os.path.isdir(folder))
-            action.triggered.connect(lambda _checked=False, f=folder: self._use_folder(f))
-        self.samples_btn.setMenu(samples)
+        # The sets that come with the app, as links: "Bundled examples: sound clips · audiovisual clips".
+        self._bundled_sets = {"sound": ("sound clips", _bundled_audio_dir()),
+                              "audiovisual": ("audiovisual clips", audiovisual_dir())}
+        links = [f'<a href="{key}" style="color:#6c5ce7;">{label}</a>'
+                 for key, (label, folder) in self._bundled_sets.items() if os.path.isdir(folder)]
+        self.bundled = QLabel("Bundled examples: " + " · ".join(links))
+        self.bundled.setTextFormat(Qt.TextFormat.RichText)
+        self.bundled.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                             | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.bundled.setStyleSheet("color:#5a5a7a;")
+        self.bundled.linkActivated.connect(self._use_bundled)
+        self.bundled.setVisible(bool(links))
+        self._tip(tips["bundled"], self.bundled)
         self.import_btn = QPushButton("Import database...")
         self.import_btn.setObjectName("browse")
         self.import_btn.clicked.connect(self._import_database)
@@ -653,6 +658,7 @@ class ConfigWindow(FitsText, QWidget):
         self.present = QComboBox()
         for label, value in _PRESENT_ITEMS:
             self.present.addItem(label, value)
+        self.present.setCurrentIndex(self.present.findData("auto"))
         self._tip(tips["present"], self.present)
         self.save_dir = QLineEdit()
         self.caption = QComboBox(); self.caption.addItems(_CAPTIONS)
@@ -661,7 +667,6 @@ class ConfigWindow(FitsText, QWidget):
             self.faces.addItem(label, value)
         self._tip(tips["layout"], self.faces)
         self.key_numbers = QCheckBox("Key numbers")
-        self.key_numbers.setChecked(True)
         self._tip(tips["key_numbers"], self.key_numbers)
         self.mode = QComboBox()
         for value in _MODES:
@@ -735,7 +740,7 @@ class ConfigWindow(FitsText, QWidget):
 
         self.status = QLabel("")
         self.status.setWordWrap(True)
-        self.calib_btn = QPushButton("Calibration...")
+        self.calib_btn = QPushButton("Calibration && settings...")      # (&& = a literal & on a button)
         self.calib_btn.setObjectName("browse")
         self.calib_btn.clicked.connect(self._open_calibration)
         self._tip(tips["calibration"], self.calib_btn)
@@ -790,28 +795,11 @@ class ConfigWindow(FitsText, QWidget):
         self.proceed_btn.setText(_PROCEED_LABELS[mode])
         self.retry.setVisible(mode == "active")
 
-    def _n_emotions(self) -> int:
-        return max(1, sum(1 for b in self.emotion_boxes.values() if b.isChecked()))
-
-    def _set_replay_limit(self, limit: int) -> None:
-        """Set the limit without counting it as the experimenter's own choice."""
-        self.max_replays.blockSignals(True)
-        self.max_replays.set_limit(limit)
-        self.max_replays.blockSignals(False)
-
     def _on_replays_toggled(self, on: bool) -> None:
-        """Ticking Allow replays starts the limit at the number of selected emotions."""
+        """The limit shows only while replays are allowed (it keeps its number meanwhile)."""
         self.replay_limit_row.setVisible(on)
-        if on:
-            self._replays_auto = True
-            self._set_replay_limit(self._n_emotions())
-
-    def _on_replay_limit_edited(self, *_args) -> None:
-        self._replays_auto = False              # from now on the experimenter's number stands
 
     def _on_emotions_changed(self, *_args) -> None:
-        if self.allow_replays.isChecked() and self._replays_auto:
-            self._set_replay_limit(self._n_emotions())
         self._show_stimulus_count()                 # what the ticked set leaves out
 
     # -- the stimuli ---------------------------------------------------------------
@@ -820,9 +808,14 @@ class ConfigWindow(FitsText, QWidget):
         return self.audio_dir.text().strip() or _bundled_audio_dir()
 
     def _use_folder(self, folder: str) -> None:
-        """Put *folder* in the field (Samples, an import, or Calibration's "Use for sessions")."""
+        """Put *folder* in the field (a bundled set, an import, or Calibration's "Use for sessions")."""
         self.audio_dir.setText(folder)
         self._on_stimulus_dir_changed()
+
+    def _use_bundled(self, which: str) -> None:
+        """A click on one of the "Bundled examples" links: that set becomes the Stimulus folder."""
+        if which in self._bundled_sets:
+            self._use_folder(self._bundled_sets[which][1])
 
     def _on_stimulus_dir_changed(self) -> None:
         """Count the folder's stimuli; offer Present only when some have a video.
@@ -1216,9 +1209,7 @@ class ConfigWindow(FitsText, QWidget):
         self.faces.setCurrentIndex(max(0, self.faces.findData(s.layout)))
         self.key_numbers.setChecked(s.key_numbers)
         self.allow_replays.setChecked(s.allow_replays)
-        if s.allow_replays:
-            self._set_replay_limit(s.max_replays)   # the saved number is the experimenter's
-            self._replays_auto = False
+        self.max_replays.set_limit(s.max_replays)
         self._select_mode(s.mode)
         self.bg_every.setValue(s.background_every)
         self.bg_shuffle.setChecked(s.background_shuffle)
@@ -1253,8 +1244,8 @@ class ConfigWindow(FitsText, QWidget):
         choice = self._choose(
             "Reset to defaults?",
             "Every session option goes back to its default: Test with the folder's emotions, "
-            "shuffled, no replays, full screen, faces in a circle, no captions, the calm "
-            "gradient, no pacing, sound and picture.",
+            "shuffled, up to 5 replays, full screen, faces in a circle without key numbers, "
+            "English captions, the calm gradient, no pacing, audiovisual.",
             "Kept: the stimulus and save folders, the experimenter, the Volume (your SPL "
             "calibration depends on it) and your names and keys for the emotions.",
             ["Reset", "Cancel"],

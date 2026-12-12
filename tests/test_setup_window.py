@@ -320,17 +320,17 @@ def test_modes_are_named_for_what_they_do_and_show_only_their_options(window):
     assert not hasattr(window, "practice")                    # no practice trials any more
 
 
-def test_replay_limit_starts_at_the_number_of_emotions(window):
-    assert window.replay_limit_row.isHidden()                # replays off by default
-    for tag in ("sca", "neu", "ang"):                        # happy vs sad
-        window.emotion_boxes[tag].setChecked(False)
-    window.allow_replays.setChecked(True)
-    assert not window.replay_limit_row.isHidden() and window.max_replays.limit == 2
-    window.emotion_boxes["ang"].setChecked(True)             # follows the emotions...
-    assert window.max_replays.limit == 3
-    window.max_replays.setValue(5)                           # ...until the experimenter sets it
-    window.emotion_boxes["neu"].setChecked(True)
+def test_replays_are_allowed_five_a_trial_unless_changed(window):
+    assert window.allow_replays.isChecked() and not window.replay_limit_row.isHidden()   # on by default
     assert window.max_replays.limit == 5 and window.settings_from_form().max_replays == 5
+    for tag in ("sca", "neu", "ang"):                        # happy vs sad: the limit is its own number,
+        window.emotion_boxes[tag].setChecked(False)          # whatever emotions are ticked
+    assert window.max_replays.limit == 5
+    window.max_replays.setValue(2)
+    window.allow_replays.setChecked(False)                   # off: the limit goes out of sight...
+    assert window.replay_limit_row.isHidden() and not window.settings_from_form().allow_replays
+    window.allow_replays.setChecked(True)                    # ...and is the same number when it comes back
+    assert not window.replay_limit_row.isHidden() and window.settings_from_form().max_replays == 2
     window.max_replays.setValue(window.max_replays.NO_LIMIT)
     assert window.max_replays.text() == "no limit" and window.settings_from_form().max_replays == 0
 
@@ -369,8 +369,12 @@ def test_a_first_run_starts_from_the_defaults(window):
     s = window.settings_from_form()
     assert s.mode == "test" and sorted(s.emotions) == sorted(ExperimentSettings().emotions)
     assert s.shuffle and s.fullscreen
-    assert not (s.allow_replays or s.amp_visualizer or s.slideshow)
-    assert s.caption == "none" and s.background == "default"
+    assert not (s.amp_visualizer or s.slideshow)
+    assert (s.allow_replays, s.max_replays, s.caption, s.key_numbers) == (True, 5, "english", False)
+    assert s.experimenter == "MH" and s.background == "default"
+    assert window.present.currentData() == "auto" and window.present.currentText() == "Audiovisual (default)"
+    assert [window.present.itemText(i) for i in range(window.present.count())] == [
+        "Audio only", "Video only", "Audiovisual (default)"]
 
 
 def test_settings_are_remembered_when_the_window_closes(app, tmp_path, monkeypatch):
@@ -419,16 +423,17 @@ def test_clear_puts_unfinished_sessions_away_without_deleting_them(window, tmp_p
 
 
 def test_reset_restores_the_defaults_but_keeps_folders_experimenter_and_volume(window, tmp_path):
-    window.apply_settings(ExperimentSettings(mode="active", shuffle=False, allow_replays=True,
-                                             fullscreen=False, caption="spanish", slideshow=True))
+    window.apply_settings(ExperimentSettings(mode="active", shuffle=False, allow_replays=False, max_replays=9,
+                                             fullscreen=False, caption="spanish", slideshow=True,
+                                             key_numbers=True))
     window.experimenter.setText("Dr. K")
     window.audio_dir.setText(str(tmp_path))
     window.volume.setValue(0.55)
     window._choose = lambda *a: "Reset"
     window._reset_settings()
     s = window.settings_from_form()
-    assert (s.mode, s.shuffle, s.allow_replays, s.fullscreen, s.caption, s.slideshow) == (
-        "test", True, False, True, "none", False)
+    assert (s.mode, s.shuffle, s.allow_replays, s.max_replays, s.fullscreen, s.caption, s.slideshow,
+            s.key_numbers) == ("test", True, True, 5, True, "english", False, False)
     assert (s.experimenter, s.audio_dir, s.volume) == ("Dr. K", str(tmp_path), 0.55)
     assert ExperimentSettings.load(window.settings_path).mode == "test"      # and saved
 
@@ -514,6 +519,12 @@ def test_the_stimulus_folder_is_counted_and_present_shows_only_for_videos(window
     assert window.present.currentData() == "video"
 
 
+def _has_its_due(widget) -> bool:
+    """Laid out at least as tall as its layout must make it: not squeezed."""
+    item = QtWidgets.QWidgetItem(widget)
+    return item.geometry().height() >= item.minimumSize().height()
+
+
 def test_the_window_grows_for_a_long_line_under_the_stimulus_folder(app, window, tmp_path):
     """That line wraps: "No stimuli here..." takes three lines, and used to be cut to two."""
     from emognition.ui.fit import needed_height
@@ -523,8 +534,8 @@ def test_the_window_grows_for_a_long_line_under_the_stimulus_folder(app, window,
         app.processEvents()
     line = window.stimulus_count
     assert line.height() >= line.heightForWidth(line.width())
-    fields = (window.audio_dir, window.volume, window.save_dir)
-    at_ease = [w.height() for w in fields]
+    fields = (window.audio_dir, window.volume, window.save_dir, window.present, window.import_btn)
+    assert all(_has_its_due(w) for w in fields)
     before = window.height()
     window.audio_dir.setText(str(_touch(tmp_path / "empty", "notes.txt")))
     window._on_stimulus_dir_changed()
@@ -532,9 +543,24 @@ def test_the_window_grows_for_a_long_line_under_the_stimulus_folder(app, window,
         app.processEvents()
     assert line.text().startswith("No stimuli here.")
     assert line.height() >= line.heightForWidth(line.width()) > 0             # every line of it
-    assert [w.height() for w in fields] == at_ease                             # ...and nothing gave way for it
+    assert all(_has_its_due(w) for w in fields)                                # ...and nothing gave way for it
     # (On this computer's fonts the window may have had the room already: it grows only if it must.)
     assert window.height() >= before and window.height() >= needed_height(window)
+
+
+def test_the_bundled_examples_are_a_line_of_links_under_the_folder(window):
+    """Not a button among the ways to choose a folder (it was "Samples", between Browse and Import)."""
+    assert not hasattr(window, "samples_btn")
+    text = window.bundled.text()
+    assert text.startswith("Bundled examples: ") and "sound clips" in text and "audiovisual clips" in text
+    window.bundled.linkActivated.emit("audiovisual")
+    assert window.audio_dir.text() == window._bundled_sets["audiovisual"][1]
+    assert window.stimulus_count.text().startswith("16 stimuli, all with video")
+    assert window.settings_from_form().audio_dir == "bundled:audiovisual"
+    window.bundled.linkActivated.emit("sound")
+    assert window.stimulus_count.text() == "10 stimuli, sound only"
+    window.bundled.linkActivated.emit("something else")           # (a link it doesn't know: nothing happens)
+    assert window.stimulus_count.text() == "10 stimuli, sound only"
 
 
 def test_the_bundled_audiovisual_set_is_saved_as_a_token_not_a_path(window, tmp_path, monkeypatch):

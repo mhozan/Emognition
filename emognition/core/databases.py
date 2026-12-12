@@ -323,7 +323,7 @@ def databases_markdown() -> str:
         "",
         "Published databases of emotional speech and faces that work with Emognition, or can be "
         "made to. Databases marked **imports** can be turned into a folder of Emognition-named "
-        "clips with *Calibration > Stimuli > Import database...* (or "
+        "clips with *Calibration & settings > Stimuli > Import database...* (or "
         "`scripts/import_database.py`), straight from the downloaded zip files.",
         "",
         f"> {DISCLAIMER}",

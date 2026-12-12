@@ -163,19 +163,21 @@ def test_the_faces_layout_is_a_setting_recorded_with_the_session(window):
     assert window.faces.currentData() == "column"
 
 
-def test_key_numbers_can_be_switched_off_for_either_layout(window, monkeypatch):
-    assert window.key_numbers.isChecked() and window.settings_from_form().key_numbers       # as before
-    window.key_numbers.setChecked(False)
+def test_key_numbers_are_off_unless_ticked_for_either_layout(window, monkeypatch):
+    assert not window.key_numbers.isChecked() and not window.settings_from_form().key_numbers   # the default
     for layout in ("ring", "column"):
         window.faces.setCurrentIndex(window.faces.findData(layout))
         s = window.settings_from_form()
         assert (s.layout, s.key_numbers) == (layout, False) and "--no-key-numbers" in s.to_argv()
     window.key_numbers.setChecked(True)
-    window.apply_settings(s)
-    assert not window.key_numbers.isChecked()                       # remembered
+    shown = window.settings_from_form()
+    assert shown.key_numbers and "--no-key-numbers" not in shown.to_argv()
+    window.key_numbers.setChecked(False)
+    window.apply_settings(shown)
+    assert window.key_numbers.isChecked()                           # remembered
     monkeypatch.setattr(window, "_choose", lambda *a, **k: "Reset")
     window._reset_settings()
-    assert window.key_numbers.isChecked()                           # a default like the others
+    assert not window.key_numbers.isChecked()                       # a default like the others
 
 
 # -- the setup window and Calibration --------------------------------------------------------

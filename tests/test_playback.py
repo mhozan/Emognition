@@ -13,7 +13,8 @@ from emognition.core.playback import Modality, Playback
 
 def test_the_three_ways_to_present_a_stimulus():
     assert [m.value for m in Modality] == ["audio", "av", "video"]
-    assert Modality("av").label == "Sound and picture" and Modality.AV.has_picture and Modality.AV.has_sound
+    assert [m.label for m in Modality] == ["Audio only", "Audiovisual", "Video only"]   # the field's own terms
+    assert Modality.AV.has_picture and Modality.AV.has_sound
     assert not Modality.AUDIO.has_picture and not Modality.VIDEO.has_sound
 
 

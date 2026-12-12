@@ -22,16 +22,29 @@ def _parse(settings: ExperimentSettings):
 
 def test_default_argv_is_minimal():
     argv = ExperimentSettings().to_argv()
-    assert argv[:2] == ["--participant=sub-001", "--experimenter=APPstaff"]
-    # defaults: shuffle on, no replays/viz, full emotion set, default background
-    for flag in ("--no-shuffle", "--allow-replays", "--amp-visualizer",
+    assert argv[:2] == ["--participant=sub-001", "--experimenter=MH"]
+    # defaults: shuffle on, no viz, the default emotion set, default background
+    for flag in ("--no-shuffle", "--amp-visualizer",
                  "--emotions", "--audio-dir", "--save-dir", "--background",
                  "--background-every", "--no-background-shuffle", "--background-first"):
         assert not any(a == flag or a.startswith(flag + "=") for a in argv)
     args = _parse(ExperimentSettings())
-    assert args.participant == "sub-001" and args.caption == "none"
+    assert args.participant == "sub-001"
     assert args.fullscreen and args.mode == "test"                  # full screen by default
     assert args.background == "default" and args.background_every == 5 and args.background_shuffle
+
+
+def test_the_setup_windows_defaults_are_said_in_full_on_the_command_line():
+    """The setup window starts with English captions, up to 5 replays and no key numbers; the
+    command line's own defaults are the older ones (no caption, no replays, numbers shown), so
+    that existing command lines mean what they meant. What differs is always spelt out."""
+    s = ExperimentSettings()
+    assert (s.experimenter, s.caption, s.allow_replays, s.max_replays, s.key_numbers) == ("MH", "english", True, 5, False)
+    args = _parse(s)
+    assert (args.caption, args.allow_replays, args.max_replays, args.key_numbers) == ("english", True, 5, False)
+    bare = build_parser().parse_args(["--participant=sub-001"])
+    assert (bare.caption, bare.allow_replays, bare.max_replays, bare.key_numbers) == ("none", False, 0, True)
+    assert bare.experimenter == "APPstaff"
 
 
 def test_argv_reflects_toggles_and_subset():
@@ -85,9 +98,9 @@ def test_old_settings_files_get_background_defaults(tmp_path):
 def test_replay_limit_reaches_the_command_line():
     args = _parse(ExperimentSettings(allow_replays=True, max_replays=2))
     assert args.allow_replays and args.max_replays == 2
-    args = _parse(ExperimentSettings(allow_replays=True))                 # 0 = no limit
+    args = _parse(ExperimentSettings(allow_replays=True, max_replays=0))  # 0 = no limit
     assert args.allow_replays and args.max_replays == 0
-    assert _parse(ExperimentSettings(max_replays=3)).allow_replays is False  # off means off
+    assert _parse(ExperimentSettings(allow_replays=False, max_replays=3)).allow_replays is False  # off means off
 
 
 def test_participant_ids_are_bids_style_and_never_collide(tmp_path):
@@ -194,11 +207,12 @@ def test_the_experimenters_names_for_emotions_reach_the_command_line(tmp_path):
     assert ExperimentSettings.load(path).emotion_names == s.emotion_names
 
 
-def test_key_numbers_show_unless_switched_off():
-    assert ExperimentSettings().key_numbers and _parse(ExperimentSettings()).key_numbers
-    assert "--no-key-numbers" not in ExperimentSettings().to_argv()
-    hidden = ExperimentSettings(key_numbers=False)
+def test_key_numbers_show_only_when_switched_on():
+    hidden = ExperimentSettings()                                         # the setup window's default
+    assert not hidden.key_numbers
     assert "--no-key-numbers" in hidden.to_argv() and not _parse(hidden).key_numbers
+    shown = ExperimentSettings(key_numbers=True)
+    assert "--no-key-numbers" not in shown.to_argv() and _parse(shown).key_numbers
 
 
 def test_the_experimenters_keys_reach_the_command_line(tmp_path):

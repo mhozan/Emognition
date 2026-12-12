@@ -38,7 +38,7 @@ def test_info_rows_order_and_content():
     rows = dict(info_rows(_INFO, "offset"))
     assert list(rows)[:6] == ["Participant", "Experimenter", "Mode", "Presentation", "Stimulus folder",
                               "Background"]
-    assert rows["Presentation"] == "Sound only"          # every session before pictures
+    assert rows["Presentation"] == "Audio only"          # every session before pictures
     assert "Stimulus source" not in rows                 # shown only when the folder says
     assert rows["Background"].startswith("Slideshow")
     assert rows["Duration"] == "01:02:05" and rows["Reaction-time basis"] == "offset"
@@ -60,7 +60,7 @@ def test_html_and_excel_show_the_same_details(tmp_path):
 def test_a_stimulus_source_is_quoted_in_every_format(tmp_path):
     from dataclasses import replace
 
-    info = replace(_INFO, presentation="Sound and picture",
+    info = replace(_INFO, presentation="Audiovisual",
                    stimulus_source="RAVDESS (renamed for Emognition) · CC-BY-NC-SA-4.0 · "
                                    "https://doi.org/10.5281/zenodo.1188976")
     rows = info_rows(info, "offset")

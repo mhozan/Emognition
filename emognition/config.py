@@ -147,23 +147,29 @@ def resume_argv(log_path: str, screen: int = 0, fullscreen: bool = False) -> lis
 
 @dataclass(slots=True)
 class ExperimentSettings:
-    """Everything the experimenter sets before a Test session."""
+    """Everything the experimenter sets before a Test session.
+
+    The values here are what the setup window starts with, and what its *Reset
+    to defaults* goes back to. They are not the command line's defaults, which
+    stay as they always were so that existing command lines mean what they
+    meant (no caption, no replays, the key numbers shown): :meth:`to_argv`
+    says everything that differs from those.
+    """
 
     participant: str = DEFAULT_PARTICIPANT
-    experimenter: str = "APPstaff"
+    experimenter: str = "MH"
     # The stimulus folder ("" -> the bundled clips, BUNDLED_AUDIOVISUAL -> the
     # bundled audiovisual samples). Still called audio_dir in saved settings, so
     # older settings files keep working.
     audio_dir: str = ""
     save_dir: str = ""           # "" -> default (./save_location)
-    caption: str = "none"        # none | english | mandarin | spanish
+    caption: str = "english"     # none | english | mandarin | spanish
     fullscreen: bool = True      # the participant window covers the screen
     screen: int = 0              # display index for the experiment window
     shuffle: bool = True
-    allow_replays: bool = False
-    # Replays allowed per trial when allow_replays is on (0 = no limit). The setup
-    # window starts it at the number of selected emotions.
-    max_replays: int = 0
+    allow_replays: bool = True
+    # Replays allowed per trial when allow_replays is on (0 = no limit).
+    max_replays: int = 5
     amp_visualizer: bool = False
     volume: float = DEFAULT_VOLUME
     emotions: list[str] = field(default_factory=lambda: list(DEFAULT_EMOTION_TAGS))
@@ -175,7 +181,7 @@ class ExperimentSettings:
     layout: str = DEFAULT_LAYOUT
     # Show each face's answer key on it (a number beside a square face, a badge
     # on a round one). The keys work either way.
-    key_numbers: bool = True
+    key_numbers: bool = False
     # The experimenter's own keys, by action -- an emotion's word, "replay" or
     # "next" -- as chords ({"angry": "ctrl+5"}); only the ones set (Calibration >
     # Emotions & keys; see core/keys.py). The rest keep the usual keys.

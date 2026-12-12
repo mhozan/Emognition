@@ -262,7 +262,7 @@ def session_keys(shown: Sequence[Emotion], keys: Mapping[object, str] | None = N
         other = owners.setdefault(chord, label)
         if other != label:
             raise ValueError(f"{other} and {label} would both have the key {chord.label}: change one "
-                             "in Calibration > Emotions & keys.")
+                             "in Calibration & settings > Emotions & keys.")
     return SessionKeys(answers=answers,
                        remapped=frozenset(e for e in faces if e.word in custom),
                        replay=replay, next=next_)

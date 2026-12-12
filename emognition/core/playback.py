@@ -34,7 +34,7 @@ class Modality(str, Enum):
 
     @property
     def label(self) -> str:
-        return {"audio": "Sound only", "av": "Sound and picture", "video": "Picture only"}[self.value]
+        return {"audio": "Audio only", "av": "Audiovisual", "video": "Video only"}[self.value]
 
     @property
     def has_picture(self) -> bool:
