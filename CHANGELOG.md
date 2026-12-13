@@ -4,7 +4,7 @@ Notable changes to Emognition, the PsychoPy port. Downloads for each version are
 on the [Releases page](https://github.com/mhozan/Emognition/releases); the
 release notes there repeat the version's section below.
 
-## Unreleased
+## 3.0.0-alpha.4 — 2026-12-12
 
 ### Calibration
 - **Padding, the other side of trimming.** *Loudness & trim* now **sets** the
@@ -19,6 +19,9 @@ release notes there repeat the version's section below.
 - A stimulus with a video is trimmed but never padded: there is no picture to
   show under added silence. One that stays short of its margin says so in the
   table's Note.
+- Padding gives a recording its margin; it can't give back a sound that was
+  cut off. *Clip check* flags those in the folder as recorded (*Speech at the
+  edge*): look there first, because a calibrated copy no longer shows it.
 - The status line says what is trimmed and what is added; `calibration.json`
   records `padded`, and for each file `lead_pad_s` and `tail_pad_s` beside its
   trims. `scripts/calibrate_audio.py` lists each clip's silence as cut (−) or
